@@ -3,5 +3,5 @@
 // key or any other secret in this file.
 window.PERSONAL_AI_COMPANION_CONFIG = {
   supabaseUrl: "https://mvawubclsfxeacwlszez.supabase.co",
-  supabasePublishableKey: "PASTE_YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY_HERE"
+  supabasePublishableKey: "sb_publishable_kTKlzMJBjv-tC53fALBc3A_8vFZz2bd"
 };

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Finish setting up your Personal AI Companion account</title>
+  <style>
+    :root { color-scheme:dark; font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; background:#0b1020; color:#eef2ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; background:radial-gradient(ellipse at top,#1e2a49 0,#0b1020 55%); }
+    main { width:min(100%,520px); border:1px solid #34415f; border-radius:20px; padding:30px; background:#111a2d; box-shadow:0 24px 80px #0008; }
+    .brand { display:flex; align-items:center; gap:12px; margin-bottom:24px; }
+    .mark { width:42px; height:42px; border-radius:13px; display:grid; place-items:center; background:#3156a5; font-size:22px; }
+    h1 { font-size:24px; margin:0 0 8px; }
+    p { color:#bac6df; line-height:1.55; }
+    .muted { color:#8fa0c1; font-size:13px; }
+    label { display:block; margin:14px 0 6px; color:#dce5f7; font-size:14px; }
+    input { width:100%; border:1px solid #465675; border-radius:10px; background:#0a1221; color:#fff; padding:12px 13px; font:inherit; }
+    button { width:100%; margin-top:18px; border:0; border-radius:10px; padding:13px 16px; font-family:inherit; font-size:14px; font-weight:600; cursor:pointer; background:#6d91f5; color:#081126; }
+    button:disabled { opacity:.55; cursor:wait; }
+    #message { min-height:24px; margin-top:14px; font-size:14px; overflow-wrap:anywhere; color:#fbbf7a; }
+    .success { color:#8ee0b0 !important; }
+    .danger { color:#ff9a9a !important; }
+    .hidden { display:none !important; }
+    a { color:#a9c0ff; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="brand"><div class="mark">✦</div><div><strong>Personal AI Companion</strong><div class="muted">Secure account setup</div></div></div>
+  <section id="setup">
+    <h1>Complete your account setup</h1>
+    <p>Use this page to finish accepting your Supabase invitation and set a password. After setup, return to ChatGPT and connect Personal AI Companion again.</p>
+    <div id="form" class="hidden">
+      <label for="password">Choose a password</label>
+      <input id="password" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters">
+      <label for="confirm">Confirm password</label>
+      <input id="confirm" type="password" autocomplete="new-password" minlength="8" placeholder="Enter it again">
+      <button id="save">Set password and finish</button>
+    </div>
+    <div id="message">Checking your invitation…</div>
+    <p class="muted">If your invitation has expired, ask the project administrator to send a new invitation after this page is deployed. Never share the invitation URL or its tokens.</p>
+  </section>
+</main>
+<script src="/config.js"></script>
+<script type="module">
+  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+  const config = window.PERSONAL_AI_COMPANION_CONFIG || {};
+  const message = document.getElementById("message");
+  const form = document.getElementById("form");
+  const save = document.getElementById("save");
+  const say = (text, kind="") => { message.textContent=text; message.className=kind; };
+  if (!config.supabaseUrl || !config.supabasePublishableKey || config.supabasePublishableKey.includes("PASTE_YOUR_")) {
+    say("The consent site's Supabase publishable key is not configured.", "danger");
+  } else {
+    const supabase = createClient(config.supabaseUrl, config.supabasePublishableKey, {
+      auth: { persistSession:true, autoRefreshToken:true, detectSessionInUrl:true }
+    });
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    const inviteType = hash.get("type") === "invite";
+    // Supabase reads the invite tokens from the URL fragment. Remove the fragment
+    // from the visible address after client initialization to avoid leaving tokens in view.
+    if (hash.has("access_token") || hash.has("refresh_token")) {
+      history.replaceState(null, document.title, window.location.pathname + window.location.search);
+    }
+    const { data: { session }, error } = await supabase.auth.getSession();
+    if (error) {
+      say("Could not validate the invitation: " + error.message, "danger");
+    } else if (session) {
+      form.classList.remove("hidden");
+      say(inviteType ? "Invitation verified. Choose a password to finish setting up your account." : "You're signed in. You can set or update your password here.");
+    } else {
+      say("No active invitation session was found. The invitation may have expired or already been used. Request a new invitation from Supabase Authentication → Users.", "danger");
+    }
+    save.addEventListener("click", async () => {
+      const password = document.getElementById("password").value;
+      const confirm = document.getElementById("confirm").value;
+      if (password.length < 8) return say("Choose a password with at least 8 characters.", "danger");
+      if (password !== confirm) return say("The passwords do not match.", "danger");
+      save.disabled = true;
+      say("Saving your password…");
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      save.disabled = false;
+      if (updateError) return say("Could not set the password: " + updateError.message, "danger");
+      say("Account setup complete. Return to ChatGPT, open Personal AI Companion, and click Connect again.", "success");
+      form.classList.add("hidden");
+    });
+  }
+</script>
+</body>
+</html>

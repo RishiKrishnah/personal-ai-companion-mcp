@@ -34,7 +34,7 @@ export default function HomeScreen() {
 
   async function loadReminders() {
     const { data, error } = await supabase.from('reminders')
-      .select('id,title,notes,due_at,status').order('due_at', { ascending: true }).limit(100);
+      .select('id,title,notes,due_at,status').order('due_at', { ascending: true });
     if (error) { alert(error.message); return; }
     const next = (data || []) as Reminder[];
     setReminders(next);

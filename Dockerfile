@@ -3,6 +3,8 @@ FROM python:3.12-slim
 WORKDIR /app
 COPY pyproject.toml README.md requirements.txt ./
 COPY companion ./companion
+COPY admin_server.py ./admin_server.py
+COPY admin ./admin
 COPY server.py ./
 RUN pip install --no-cache-dir -r requirements.txt
 

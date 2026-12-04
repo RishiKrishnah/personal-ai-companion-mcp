@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Appearance, AppState, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Appearance, AppState, Pressable, SafeAreaView, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { initializeReminderNotifications, syncReminderAlerts } from '../lib/reminder-notifications';
 import { registerPushDevice } from '../lib/push-registration';
+import { getVoicePreferences, saveVoicePreferences, type VoicePreferences } from '../lib/voice-calls';
 
 type Reminder = { id: string; title: string; notes: string; due_at: string; status: string };
 
@@ -16,6 +17,8 @@ export default function HomeScreen() {
   const [password, setPassword] = useState('');
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [busy, setBusy] = useState(false);
+  const [voicePreferences, setVoicePreferences] = useState<VoicePreferences | null>(null);
+  const [voiceBusy, setVoiceBusy] = useState(false);
   const [theme, setTheme] = useState<'system' | 'light' | 'dark'>('system');
   const system = Appearance.getColorScheme() || 'light';
   const dark = theme === 'dark' || (theme === 'system' && system === 'dark');
@@ -48,6 +51,12 @@ export default function HomeScreen() {
       const notificationsAllowed = await initializeReminderNotifications();
       if (notificationsAllowed) await registerPushDevice();
       await loadReminders();
+      try {
+        const result = await getVoicePreferences();
+        setVoicePreferences(result.item);
+      } catch (error) {
+        console.warn('Unable to load voice-call preferences:', error);
+      }
     })();
   }, [session]);
 
@@ -57,6 +66,20 @@ export default function HomeScreen() {
     });
     return () => sub.remove();
   }, [session]);
+
+  async function toggleVoiceCalls(enabled: boolean) {
+    if (!voicePreferences || voiceBusy) return;
+    setVoiceBusy(true);
+    const next = { ...voicePreferences, enabled };
+    try {
+      const result = await saveVoicePreferences(next);
+      setVoicePreferences(result.item);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Unable to update voice-call preferences.');
+    } finally {
+      setVoiceBusy(false);
+    }
+  }
 
   async function authenticate() {
     if (!email.trim() || !password) { alert('Enter your email and password.'); return; }
@@ -103,6 +126,23 @@ export default function HomeScreen() {
             <Pressable onPress={() => router.push('/new-reminder')} style={[s.primary, { backgroundColor: c.accent, flex: 1 }]}><Text style={s.primaryText}>+ New reminder</Text></Pressable>
             <Pressable onPress={loadReminders} style={[s.secondary, { borderColor: c.border }]}><Text style={{ color: c.text }}>Refresh</Text></Pressable>
           </View>
+        </View>
+        <View style={[s.card, { backgroundColor: c.card }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.cardTitle, { color: c.text }]}>Voice reminder calls</Text>
+              <Text style={[s.muted, { color: c.muted }]}>Allow your companion to call inside this app when a reminder becomes due. No phone number or carrier call is used.</Text>
+            </View>
+            <Switch
+              value={voicePreferences?.enabled ?? false}
+              disabled={!voicePreferences || voiceBusy}
+              onValueChange={(value) => void toggleVoiceCalls(value)}
+              trackColor={{ false: c.border, true: c.accent }}
+            />
+          </View>
+          <Text style={[s.muted, { color: c.muted }]}>
+            {voicePreferences?.enabled ? 'Enabled. Quiet hours and daily call limits are enforced by the server.' : 'Off by default. Turn this on only if you want in-app reminder calls.'}
+          </Text>
         </View>
         <View style={s.sectionHead}><Text style={[s.sectionTitle, { color: c.text }]}>Reminders</Text><Text style={{ color: c.muted }}>{reminders.filter(r => r.status === 'pending').length} pending</Text></View>
         {reminders.length === 0 ? <View style={[s.card, { backgroundColor: c.card }]}><Text style={{ color: c.muted }}>No reminders yet. Add one to get started.</Text></View> : reminders.map(item => (

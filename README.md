@@ -58,3 +58,20 @@ Phase 1–2 does not yet deliver push notifications, background reminder dispatc
 - Cloudflare consent: `https://personal-ai-companion-consent.pages.dev/`
 
 Keep Render's existing Dockerfile, start command and environment variables. Keep Cloudflare Pages root/build output pointed at `consent`. After a GitHub push, check each provider's deployment status rather than assuming the deployment succeeded.
+
+
+## Phase 3: Admin dashboard and operations API
+
+The admin console runs as a separate Render web service using this repository/container image and the same Supabase project. Configure its start command as:
+
+```bash
+uvicorn admin_server:app --host 0.0.0.0 --port $PORT
+```
+
+Set `COMPANION_SUPABASE_URL`, `COMPANION_SUPABASE_SERVICE_ROLE_KEY`, `COMPANION_SUPABASE_ISSUER`, `COMPANION_SUPABASE_PUBLISHABLE_KEY`, and `COMPANION_ADMIN_USER_IDS` on that service. The admin allowlist is a comma-separated list of Supabase Auth user UUIDs. Only allowlisted users can access administrative endpoints. The service-role key remains server-side and is never returned to the browser.
+
+Apply `supabase/migrations/202612040002_admin_management.sql` in the Supabase SQL Editor. The migration adds notification preferences, device registrations, push delivery receipts, and activity logs. The dashboard provides centralized reminder management, notification settings, Expo push dispatch, mock call request management, device inventory, and audit logs.
+
+The dashboard can manually dispatch an individual reminder or all currently due reminders. For automatic dispatch, configure a Render Cron Job to call `POST /api/admin/dispatch/due` with an admin Supabase access token; do not expose a service-role key to a cron client. Expo push tickets marked successful mean Expo accepted the message, not that Android displayed it.
+
+**Current boundaries:** call requests remain mock-only; no phone call is placed. Push dispatch requires active device records with valid Expo push tokens. Register tokens using `POST /api/device/register` with the signed-in user's Supabase access token. The existing local notification scheduler is separate from remote push delivery. Test on a native Android build, not Expo Go.

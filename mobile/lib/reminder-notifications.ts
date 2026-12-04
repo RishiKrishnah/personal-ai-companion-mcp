@@ -60,6 +60,19 @@ export async function initializeReminderNotifications(): Promise<boolean> {
     },
   ]);
 
+  await Notifications.setNotificationCategoryAsync('VOICE_CALL', [
+    {
+      identifier: 'ANSWER_VOICE_CALL',
+      buttonTitle: 'Call',
+      options: { opensAppToForeground: true },
+    },
+    {
+      identifier: 'DECLINE_VOICE_CALL',
+      buttonTitle: 'Decline',
+      options: { opensAppToForeground: false },
+    },
+  ]);
+
   const current = await Notifications.getPermissionsAsync();
   const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
   return permission.granted;

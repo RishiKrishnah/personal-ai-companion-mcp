@@ -320,7 +320,7 @@ def push_deliveries(limit: int = 100, admin=Depends(current_admin)):
     return {"items": db("GET", "push_deliveries", params={"select": "*", "order": "created_at.desc", "limit": str(limit)})}
 
 
-# ---- In-app VoIP calling (WebRTC; no telephone numbers or PSTN) ----
+# ---- In-app voice calling (Gemini Live WebSocket; no telephone numbers or PSTN) ----
 
 class VoicePreferencesInput(BaseModel):
     enabled: bool = False

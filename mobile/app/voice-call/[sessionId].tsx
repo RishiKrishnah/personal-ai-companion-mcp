@@ -45,7 +45,7 @@ export default function VoiceCallScreen() {
       .finally(() => { if (mountedRef.current) setLoading(false); });
     return () => {
       mountedRef.current = false;
-      void audioStream.stream.stop().catch(() => {});
+      audioStream.stream.stop();
       void connectionRef.current?.close();
       connectionRef.current = null;
     };
@@ -93,7 +93,7 @@ export default function VoiceCallScreen() {
     setEnding(true);
     setStatus('Ending call…');
     try {
-      await audioStream.stream.stop();
+      audioStream.stream.stop();
       await connectionRef.current?.close();
       connectionRef.current = null;
       await endVoiceCall(sessionId);

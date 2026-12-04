@@ -39,7 +39,7 @@ def require_config() -> None:
         raise HTTPException(503, "Admin API is not configured. Set Supabase server credentials and issuer.")
 
 
-async def current_admin(authorization: str | None = Header(default=None)) -> dict[str, str]:
+async def authenticated_user(authorization: str | None = Header(default=None)) -> dict[str, str]:
     require_config()
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Sign in required")
@@ -52,9 +52,29 @@ async def current_admin(authorization: str | None = Header(default=None)) -> dic
         user_id = str(UUID(claims["sub"]))
     except Exception:
         raise HTTPException(401, "Invalid or expired Supabase session")
-    if user_id not in ADMIN_IDS:
-        raise HTTPException(403, "This account is not an authorized administrator")
     return {"user_id": user_id}
+
+
+async def current_admin(user=Depends(authenticated_user)) -> dict[str, str]:
+    if user["user_id"] not in ADMIN_IDS:
+        raise HTTPException(403, "This account is not an authorized administrator")
+    return user
+
+
+class DeviceRegistration(BaseModel):
+    expo_push_token: str = Field(min_length=10, max_length=512)
+    device_name: str = Field(default="Android device", max_length=120)
+    platform: str = Field(default="android", max_length=30)
+    notifications_enabled: bool = True
+
+
+@app.post("/api/device/register")
+def register_device(body: DeviceRegistration, user=Depends(authenticated_user)):
+    payload = {**body.model_dump(), "user_id": user["user_id"], "active": True,
+               "last_seen_at": datetime.now(timezone.utc).isoformat()}
+    rows = db("POST", "companion_devices", params={"on_conflict": "user_id,expo_push_token"},
+              payload=payload, prefer="resolution=merge-duplicates,return=representation")
+    return {"item": rows[0] if rows else None}
 
 
 def db(method: str, table: str, *, params: dict[str, str] | None = None,
@@ -153,7 +173,6 @@ def reminders(status: str = "all", user_id: str | None = None, admin=Depends(cur
 def create_reminder(body: ReminderInput, admin=Depends(current_admin)):
     if body.status not in {"pending", "completed", "cancelled"}: raise HTTPException(422, "Invalid reminder status")
     record = body.model_dump(mode="json")
-    record["created_by_admin"] = admin["user_id"]
     rows = db("POST", "reminders", payload=record)
     if rows: audit(admin["user_id"], "reminder.created", "reminder", rows[0]["id"], {"user_id": body.user_id})
     return {"item": rows[0] if rows else None}

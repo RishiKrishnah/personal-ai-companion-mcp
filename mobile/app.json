@@ -6,6 +6,11 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "extra": {
+      "eas": {
+        "projectId": "4420f3aa-8091-4fcc-bd06-8e0df3c00770"
+      }
+    },
     "android": {
       "package": "com.personalai.companion",
       "versionCode": 1,

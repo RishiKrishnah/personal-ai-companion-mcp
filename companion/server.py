@@ -51,7 +51,7 @@ def get_assistant_status() -> dict:
 
 @mcp.tool()
 def create_reminder(title: str, due_at: str, notes: str = "") -> dict:
-    """Create a mock reminder for the authenticated user."""
+    """Create a reminder for the authenticated user in shared storage."""
     return service.create_reminder(title=title, due_at=due_at, notes=notes, user_id=_user_id())
 
 
@@ -96,8 +96,9 @@ def send_assistant_instruction(instruction: str, priority: str = "normal") -> di
 def companion_about() -> str:
     """Describe this MCP server and its safety boundaries."""
     return (
-        "Personal AI Companion MCP prototype. Data is currently stored in a local JSON file. "
-        "It can create mock reminders, queue mock call requests, and store mock instructions. "
+        "Personal AI Companion MCP server. Reminder and mock-action data use Supabase Postgres when "
+        "server-side Supabase credentials are configured; local development can use JSON storage. "
+        "It can create reminders, queue mock call requests, and store mock instructions. "
         "It cannot place calls, send messages, access email, or execute external actions."
     )
 

@@ -50,6 +50,7 @@ export default function HomeScreen() {
     void (async () => {
       const notificationsAllowed = await initializeReminderNotifications();
       if (notificationsAllowed) await registerPushDevice();
+      
       await loadReminders();
       try {
         const result = await getVoicePreferences();

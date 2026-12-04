@@ -35,16 +35,20 @@ async function writeIds(ids: StoredIds) {
 
 export async function initializeReminderNotifications(): Promise<boolean> {
   if (Platform.OS === 'android') {
-    await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-      name: 'Deadline alerts',
-      description: 'Ringing alerts for approaching reminder deadlines',
-      importance: Notifications.AndroidImportance.MAX,
-      vibrationPattern: [0, 900, 350, 900],
-      lightColor: '#315fce',
-      sound: 'default',
-      enableVibrate: true,
-      enableLights: true,
-    });
+    try {
+      await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+        name: 'Deadline alerts',
+        description: 'Ringing alerts for approaching reminder deadlines',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 900, 350, 900],
+        lightColor: '#315fce',
+        sound: 'default',
+        enableVibrate: true,
+        enableLights: true,
+      });
+    } catch (error) {
+      console.warn('Notification channel initialization unavailable:', error);
+    }
   }
 
   await Notifications.setNotificationCategoryAsync(CATEGORY_ID, [
@@ -137,4 +141,8 @@ export async function syncReminderAlerts(reminders: ReminderAlert[]): Promise<vo
     if (reminder.status === 'pending') await scheduleReminderAlerts(reminder);
     else await cancelReminderAlerts(reminder.id);
   }
+}
+export async function resetAllReminderAlerts(): Promise<void> {
+  await Notifications.cancelAllScheduledNotificationsAsync();
+  await AsyncStorage.removeItem(STORAGE_KEY);
 }

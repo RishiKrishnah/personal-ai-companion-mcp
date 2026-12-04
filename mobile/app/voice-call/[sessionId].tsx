@@ -1,31 +1,108 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { useAudioStream, requestRecordingPermissionsAsync } from 'expo-audio';
+import Constants from 'expo-constants';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { endVoiceCall, getVoiceSessions, type VoiceCallSession } from '../../lib/voice-calls';
+import {
+  endVoiceCall,
+  getGeminiLiveCredential,
+  getVoiceSessions,
+  type VoiceCallSession
+} from '../../lib/voice-calls';
+import type { GeminiLiveConnection as GeminiLiveConnectionType } from '../../lib/gemini-live-audio';
 
 export default function VoiceCallScreen() {
+  const isExpoGo = Constants.executionEnvironment === 'storeClient';
   const { sessionId } = useLocalSearchParams<{ sessionId: string }>();
   const router = useRouter();
   const [call, setCall] = useState<VoiceCallSession | null>(null);
   const [loading, setLoading] = useState(true);
+  const [connecting, setConnecting] = useState(false);
+  const [connected, setConnected] = useState(false);
   const [ending, setEnding] = useState(false);
+  const [status, setStatus] = useState('Preparing your call…');
+  const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
+  const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
+  const mountedRef = useRef(true);
+
+  const onMicrophoneBuffer = useCallback((buffer: { data: ArrayBuffer; sampleRate: number }) => {
+    connectionRef.current?.sendMicrophoneBuffer(buffer.data, buffer.sampleRate);
+  }, []);
+
+  const audioStream = useAudioStream({
+    sampleRate: 16000,
+    channels: 1,
+    encoding: 'int16',
+    onBuffer: onMicrophoneBuffer
+  });
 
   useEffect(() => {
-    let active = true;
+    mountedRef.current = true;
     getVoiceSessions()
       .then(({ items }) => {
-        if (active) setCall(items.find((item) => item.id === sessionId) || null);
+        if (mountedRef.current) setCall(items.find((item) => item.id === sessionId) || null);
       })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : 'Unable to load this call.'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+      .catch((e) => { if (mountedRef.current) setError(e instanceof Error ? e.message : 'Unable to load this call.'); })
+      .finally(() => { if (mountedRef.current) setLoading(false); });
+    return () => {
+      mountedRef.current = false;
+      audioStream.stream.stop();
+      void connectionRef.current?.close();
+      connectionRef.current = null;
+    };
   }, [sessionId]);
+
+  async function connectAudio() {
+    const { GeminiLiveConnection } = await import('../../lib/gemini-live-audio');
+    if (isExpoGo) {
+      setError('Gemini Live audio requires an Android development build. Other app features are available in Expo Go.');
+      return;
+    }
+    if (!sessionId || connecting || connected) return;
+    setConnecting(true);
+    setError('');
+    try {
+      const permission = await requestRecordingPermissionsAsync();
+      if (!permission.granted) throw new Error('Microphone permission is required for a voice call.');
+      const credential = await getGeminiLiveCredential(sessionId);
+      const connection = new GeminiLiveConnection({
+        onStatus: (nextStatus, detail) => {
+          if (!mountedRef.current) return;
+          setStatus(detail || nextStatus);
+          if (nextStatus === 'error') setError(detail || 'Audio connection failed.');
+        },
+        onText: (text) => {
+          if (mountedRef.current) setTranscript((current) => (current + ' ' + text).trim().slice(-1200));
+        },
+        onReady: () => {
+          if (mountedRef.current) {
+            setConnected(true);
+            setConnecting(false);
+            void audioStream.stream.start().catch((e) => {
+              setError(e instanceof Error ? e.message : 'Unable to start microphone capture.');
+            });
+          }
+        }
+      });
+      connectionRef.current = connection;
+      await connection.connect(credential);
+    } catch (e) {
+      await connectionRef.current?.close();
+      connectionRef.current = null;
+      setConnecting(false);
+      setError(e instanceof Error ? e.message : 'Unable to connect to Gemini Live.');
+    }
+  }
 
   async function hangUp() {
     if (!sessionId || ending) return;
     setEnding(true);
+    setStatus('Ending call…');
     try {
+      audioStream.stream.stop();
+      await connectionRef.current?.close();
+      connectionRef.current = null;
       await endVoiceCall(sessionId);
       router.replace('/');
     } catch (e) {
@@ -40,15 +117,25 @@ export default function VoiceCallScreen() {
         <Text style={styles.brand}>PERSONAL AI COMPANION</Text>
         <View style={styles.avatar}><Text style={styles.avatarText}>AI</Text></View>
         <Text style={styles.title}>{call?.title || 'Reminder call'}</Text>
-        <Text style={styles.subtitle}>{loading ? 'Loading call…' : call ? 'Call accepted' : 'Call session unavailable'}</Text>
-        {loading && <ActivityIndicator color="#9db7ff" style={{ marginTop: 18 }} />}
+        <Text style={styles.subtitle}>{loading ? 'Loading call…' : call ? status : 'Call session unavailable'}</Text>
+        {(loading || connecting) && <ActivityIndicator color="#9db7ff" style={{ marginTop: 18 }} />}
         {!loading && call && (
           <View style={styles.notice}>
-            <Text style={styles.noticeTitle}>Voice connection is the next setup step</Text>
-            <Text style={styles.noticeText}>The incoming-call screen and secure session APIs are connected. Live microphone capture and speaker playback need the Android native audio module, which is not installed yet. No audio call is running at this stage.</Text>
+            <Text style={styles.noticeTitle}>{connected ? 'Gemini Live connected' : 'Private in-app voice call'}</Text>
+            <Text style={styles.noticeText}>
+              {connected
+                ? 'Your microphone is streaming to Gemini Live. Speak naturally; the assistant can be interrupted while it responds.'
+                : 'Connect to start a live audio session. Microphone access is requested only when you tap Connect.'}
+            </Text>
+            {!!transcript && <Text style={styles.transcript}>{transcript}</Text>}
           </View>
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}
+        {!connected && !isExpoGo && (
+          <Pressable disabled={loading || connecting || !call} onPress={connectAudio} style={[styles.connectButton, (loading || connecting || !call) && { opacity: 0.55 }]}>
+            <Text style={styles.connectText}>{connecting ? 'Connecting…' : 'Connect audio'}</Text>
+          </Pressable>
+        )}
         <Pressable disabled={loading || ending || !call} onPress={hangUp} style={[styles.endButton, (loading || ending || !call) && { opacity: 0.55 }]}>
           <Text style={styles.endText}>{ending ? 'Ending…' : 'End call'}</Text>
         </Pressable>
@@ -65,12 +152,15 @@ const styles = StyleSheet.create({
   avatar: { width: 112, height: 112, borderRadius: 56, backgroundColor: '#263c68', alignItems: 'center', justifyContent: 'center', marginTop: 48, marginBottom: 28 },
   avatarText: { color: '#fff', fontSize: 34, fontWeight: '800' },
   title: { color: '#fff', fontSize: 23, fontWeight: '800', textAlign: 'center' },
-  subtitle: { color: '#b7c4da', marginTop: 9, fontSize: 14 },
+  subtitle: { color: '#b7c4da', marginTop: 9, fontSize: 14, textAlign: 'center' },
   notice: { backgroundColor: '#1b2a40', borderRadius: 16, padding: 18, marginTop: 32, width: '100%' },
   noticeTitle: { color: '#fff', fontWeight: '700', fontSize: 15, marginBottom: 8 },
   noticeText: { color: '#c0cce0', fontSize: 13, lineHeight: 20 },
+  transcript: { color: '#9db7ff', fontSize: 12, lineHeight: 18, marginTop: 12 },
   error: { color: '#ff9d9d', marginTop: 18, textAlign: 'center' },
-  endButton: { backgroundColor: '#d94b55', borderRadius: 28, paddingVertical: 15, paddingHorizontal: 42, marginTop: 36 },
+  connectButton: { backgroundColor: '#2d68cf', borderRadius: 28, paddingVertical: 15, paddingHorizontal: 42, marginTop: 30 },
+  connectText: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  endButton: { backgroundColor: '#d94b55', borderRadius: 28, paddingVertical: 15, paddingHorizontal: 42, marginTop: 14 },
   endText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   back: { color: '#9db7ff', marginTop: 24, fontWeight: '600' },
 });

@@ -1,7 +1,7 @@
-"""Tiny JSON-backed store for local prototype data.
+"""Tiny JSON-backed store with per-user collection isolation for the prototype.
 
-Replace this module with PostgreSQL/Supabase or another durable store for
-multi-user deployment. The JSON file is intentionally simple for local tests.
+This is not a durable production database. Render's ephemeral filesystem can lose data
+on restart or redeploy; migrate to Supabase Postgres before relying on persistence.
 """
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-
 
 _LOCK = threading.RLock()
 
@@ -61,9 +60,13 @@ def _write(data: dict[str, Any]) -> None:
     temporary.replace(path)
 
 
-def read_collection(name: str) -> list[dict[str, Any]]:
+def read_collection(name: str, user_id: str = "local-development") -> list[dict[str, Any]]:
     with _LOCK:
-        return list(_read().get(name, []))
+        # Legacy records without an owner are deliberately not exposed to authenticated users.
+        return [
+            item for item in _read().get(name, [])
+            if item.get("user_id") == user_id
+        ]
 
 
 def get_status() -> dict[str, Any]:
@@ -71,20 +74,31 @@ def get_status() -> dict[str, Any]:
         return _read()["assistant"]
 
 
-def add_item(collection: str, item: dict[str, Any]) -> dict[str, Any]:
+def add_item(
+    collection: str, item: dict[str, Any], user_id: str = "local-development"
+) -> dict[str, Any]:
+    if not user_id:
+        raise ValueError("user_id is required")
     with _LOCK:
         data = _read()
-        item = {"id": str(uuid.uuid4()), "created_at": utc_now(), **item}
+        item = {
+            "id": str(uuid.uuid4()),
+            "created_at": utc_now(),
+            "user_id": user_id,
+            **item,
+        }
         data.setdefault(collection, []).append(item)
         _write(data)
         return item
 
 
-def update_item(collection: str, item_id: str, updates: dict[str, Any]) -> dict[str, Any] | None:
+def update_item(
+    collection: str, item_id: str, updates: dict[str, Any], user_id: str = "local-development"
+) -> dict[str, Any] | None:
     with _LOCK:
         data = _read()
         for item in data.setdefault(collection, []):
-            if item.get("id") == item_id:
+            if item.get("id") == item_id and item.get("user_id") == user_id:
                 item.update(updates)
                 _write(data)
                 return item

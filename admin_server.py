@@ -318,3 +318,288 @@ def scheduled_dispatch_due(x_dispatch_secret: str | None = Header(default=None))
 def push_deliveries(limit: int = 100, admin=Depends(current_admin)):
     limit = max(1, min(limit, 500))
     return {"items": db("GET", "push_deliveries", params={"select": "*", "order": "created_at.desc", "limit": str(limit)})}
+
+
+# ---- In-app VoIP calling (WebRTC; no telephone numbers or PSTN) ----
+
+class VoicePreferencesInput(BaseModel):
+    enabled: bool = False
+    incoming_mode: str = Field(default="both", pattern="^(automatic|notification|both)$")
+    quiet_hours_start: str | None = Field(default=None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")
+    quiet_hours_end: str | None = Field(default=None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")
+    timezone: str = Field(default="Asia/Kolkata", min_length=1, max_length=80)
+    max_calls_per_day: int = Field(default=5, ge=0, le=30)
+
+
+class VoiceSessionResponse(BaseModel):
+    status: str = Field(pattern="^(accepted|declined)$")
+
+
+def _voice_session_for_user(session_id: str, user_id: str) -> dict[str, Any]:
+    rows = db("GET", "voice_call_sessions", params={
+        "select": "*", "id": f"eq.{session_id}", "user_id": f"eq.{user_id}", "limit": "1"
+    })
+    if not rows:
+        raise HTTPException(404, "Voice call session not found")
+    return rows[0]
+
+
+@app.get("/api/voice/preferences")
+def get_voice_preferences(user=Depends(authenticated_user)):
+    rows = db("GET", "voice_call_preferences", params={
+        "select": "*", "user_id": f"eq.{user['user_id']}", "limit": "1"
+    })
+    return {"item": rows[0] if rows else {
+        "user_id": user["user_id"], "enabled": False, "incoming_mode": "both",
+        "quiet_hours_start": None, "quiet_hours_end": None,
+        "timezone": "Asia/Kolkata", "max_calls_per_day": 5
+    }}
+
+
+@app.put("/api/voice/preferences")
+def put_voice_preferences(body: VoicePreferencesInput, user=Depends(authenticated_user)):
+    payload = {**body.model_dump(), "user_id": user["user_id"],
+               "updated_at": datetime.now(timezone.utc).isoformat()}
+    rows = db("POST", "voice_call_preferences", params={"on_conflict": "user_id"},
+              payload=payload, prefer="resolution=merge-duplicates,return=representation")
+    return {"item": rows[0] if rows else payload}
+
+
+@app.get("/api/voice/sessions")
+def list_voice_sessions(limit: int = 20, user=Depends(authenticated_user)):
+    limit = max(1, min(limit, 50))
+    rows = db("GET", "voice_call_sessions", params={
+        "select": "id,reminder_id,status,initiation_mode,title,created_at,ringing_at,accepted_at,ended_at,end_reason,duration_seconds,summary",
+        "user_id": f"eq.{user['user_id']}", "order": "created_at.desc", "limit": str(limit)
+    })
+    return {"items": rows}
+
+
+@app.post("/api/voice/sessions/{session_id}/respond")
+def respond_to_voice_call(session_id: str, body: VoiceSessionResponse,
+                          user=Depends(authenticated_user)):
+    session = _voice_session_for_user(session_id, user["user_id"])
+    if session["status"] != "ringing":
+        raise HTTPException(409, "This call is no longer ringing")
+    now = datetime.now(timezone.utc).isoformat()
+    updates = {"status": body.status, "end_reason": "user_declined" if body.status == "declined" else None}
+    if body.status == "accepted":
+        updates["accepted_at"] = now
+    else:
+        updates["ended_at"] = now
+    rows = db("PATCH", "voice_call_sessions", params={
+        "id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}", "status": "eq.ringing"
+    }, payload=updates)
+    if not rows:
+        raise HTTPException(409, "Call state changed; refresh and try again")
+    db("POST", "voice_call_events", payload={
+        "session_id": session_id, "user_id": user["user_id"], "event": body.status
+    })
+    return {"item": rows[0]}
+
+
+@app.post("/api/voice/sessions/{session_id}/live-credential")
+def create_gemini_live_credential(session_id: str, user=Depends(authenticated_user)):
+    """Mint a one-use Gemini Live API ephemeral token for an accepted in-app call."""
+    session = _voice_session_for_user(session_id, user["user_id"])
+    if session["status"] != "accepted":
+        raise HTTPException(409, "Accept the incoming call before connecting audio")
+    api_key = os.getenv("GEMINI_API_KEY", "")
+    if not api_key:
+        raise HTTPException(503, "Gemini Live is not configured on the server (GEMINI_API_KEY missing)")
+
+    model = os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live")
+    instructions = (
+        "You are Personal AI Companion, speaking on an in-app reminder call. "
+        "Start by briefly identifying yourself and explaining the reminder. "
+        "Let the user interrupt you naturally. Ask what they want to do. "
+        "The user may ask you to complete or postpone this reminder, or create another reminder. "
+        "Never claim an action was completed unless the trusted app backend confirms it. "
+        "Do not invent reminder details. Keep responses concise and conversational. "
+        "This is a private in-app internet call, not a telephone call."
+        + f" Current reminder: {session['title']}."
+    )
+    now = datetime.now(timezone.utc)
+    expires = (now + timedelta(minutes=5)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    token_payload = {
+        "uses": 1,
+        "expireTime": expires,
+        "liveConnectConstraints": {
+            "model": f"models/{model}",
+            "config": {
+                "responseModalities": ["AUDIO"],
+                "systemInstruction": {"parts": [{"text": instructions}]},
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {"voiceName": os.getenv("GEMINI_LIVE_VOICE", "Aoede")}
+                    }
+                }
+            }
+        }
+    }
+    try:
+        response = httpx.post(
+            "https://generativelanguage.googleapis.com/v1beta/auth_tokens",
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+            json=token_payload,
+            timeout=20
+        )
+        response.raise_for_status()
+        token_result = response.json()
+    except httpx.HTTPStatusError as exc:
+        detail = "Gemini Live token provisioning failed"
+        try:
+            detail += f" ({exc.response.status_code}): {exc.response.text[:500]}"
+        except Exception:
+            detail += f" ({exc.response.status_code})"
+        raise HTTPException(502, detail)
+    except httpx.HTTPError:
+        raise HTTPException(502, "Gemini Live is temporarily unavailable")
+
+    token_name = token_result.get("name")
+    if not token_name:
+        raise HTTPException(502, "Gemini Live did not return an ephemeral token")
+    db("PATCH", "voice_call_sessions", params={
+        "id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}"
+    }, payload={"status": "connecting", "ai_provider": "gemini_live", "transport": "websocket"})
+    db("POST", "voice_call_events", payload={
+        "session_id": session_id, "user_id": user["user_id"], "event": "gemini_live_token_issued",
+        "details": {"model": model, "expires_at": token_result.get("expireTime")}
+    })
+    # The one-use ephemeral token is returned; GEMINI_API_KEY never leaves Render.
+    return {
+        "ephemeral_token": token_name,
+        "expires_at": token_result.get("expireTime", expires),
+        "model": model,
+        "websocket_url": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained",
+        "transport": "websocket",
+        "input_audio": "audio/pcm;rate=16000",
+        "output_audio": "audio/pcm;rate=24000"
+    }
+
+@app.post("/api/voice/sessions/{session_id}/end")
+def end_voice_call(session_id: str, user=Depends(authenticated_user)):
+    session = _voice_session_for_user(session_id, user["user_id"])
+    if session["status"] not in {"accepted", "connecting", "active"}:
+        raise HTTPException(409, "This call is not active")
+    now = datetime.now(timezone.utc).isoformat()
+    rows = db("PATCH", "voice_call_sessions", params={
+        "id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}"
+    }, payload={"status": "completed", "ended_at": now, "end_reason": "user_ended"})
+    db("POST", "voice_call_events", payload={
+        "session_id": session_id, "user_id": user["user_id"], "event": "completed"
+    })
+    return {"item": rows[0] if rows else None}
+
+
+def _inside_quiet_hours(now_local, start_value: str | None, end_value: str | None) -> bool:
+    if not start_value or not end_value:
+        return False
+    current = now_local.strftime("%H:%M")
+    if start_value <= end_value:
+        return start_value <= current < end_value
+    return current >= start_value or current < end_value
+
+
+def _send_voice_call_push(token: str, session_id: str, title: str, mode: str) -> dict[str, Any]:
+    is_automatic = mode in {"automatic", "both"}
+    payload = {
+        "to": token,
+        "title": "Incoming companion call" if is_automatic else "Reminder from your companion",
+        "body": title if is_automatic else f"Tap Call to talk about: {title}",
+        "data": {"type": "voice_call", "session_id": session_id, "incoming_mode": mode},
+        "sound": "default",
+        "priority": "high",
+        "channelId": "deadline-alerts",
+        "categoryId": "VOICE_CALL",
+    }
+    try:
+        response = httpx.post(EXPO_PUSH_URL, json=payload, timeout=20)
+        response.raise_for_status()
+        ticket = response.json().get("data", {})
+        return {"status": "sent" if ticket.get("status") == "ok" else "failed", "ticket": ticket}
+    except Exception as exc:
+        return {"status": "failed", "error": str(exc)[:400]}
+
+
+@app.post("/api/internal/voice/dispatch/due")
+def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=None)):
+    """Create opt-in in-app call invitations for reminders that became due."""
+    import hmac
+    from zoneinfo import ZoneInfo
+
+    expected = os.getenv("COMPANION_DISPATCH_SECRET", "")
+    if not expected or not x_dispatch_secret or not hmac.compare_digest(x_dispatch_secret, expected):
+        raise HTTPException(401, "Invalid dispatch secret")
+
+    now = datetime.now(timezone.utc)
+    due = db("GET", "reminders", params={
+        "select": "id,user_id,title,notes,due_at,status",
+        "status": "eq.pending", "due_at": f"lte.{now.isoformat()}",
+        "order": "due_at.asc", "limit": "100"
+    })
+    results = []
+    for reminder in due:
+        user_id = reminder["user_id"]
+        preferences = db("GET", "voice_call_preferences", params={
+            "select": "*", "user_id": f"eq.{user_id}", "limit": "1"
+        })
+        if not preferences or not preferences[0].get("enabled"):
+            continue
+        pref = preferences[0]
+        try:
+            local_now = now.astimezone(ZoneInfo(pref.get("timezone") or "Asia/Kolkata"))
+        except Exception:
+            local_now = now
+        if _inside_quiet_hours(local_now, pref.get("quiet_hours_start"), pref.get("quiet_hours_end")):
+            continue
+
+        # Enforce a per-local-day call cap and one invitation per reminder.
+        local_midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_start_utc = local_midnight.astimezone(timezone.utc).isoformat()
+        prior_today = db("GET", "voice_call_sessions", params={
+            "select": "id", "user_id": f"eq.{user_id}",
+            "created_at": f"gte.{day_start_utc}", "limit": "31"
+        })
+        if len(prior_today) >= int(pref.get("max_calls_per_day", 5)):
+            continue
+        existing = db("GET", "voice_call_sessions", params={
+            "select": "id", "reminder_id": f"eq.{reminder['id']}", "limit": "1"
+        })
+        if existing:
+            continue
+
+        mode = pref.get("incoming_mode", "both")
+        initiation_mode = "automatic" if mode in {"automatic", "both"} else "notification"
+        created = db("POST", "voice_call_sessions", payload={
+            "user_id": user_id, "reminder_id": reminder["id"], "status": "ringing",
+            "initiation_mode": initiation_mode, "transport": "websocket",
+            "ai_provider": "gemini_live", "title": reminder["title"],
+            "context": {"notes": reminder.get("notes", "")}
+        })
+        if not created:
+            continue
+        call_session = created[0]
+        db("POST", "voice_call_events", payload={
+            "session_id": call_session["id"], "user_id": user_id, "event": "ringing",
+            "details": {"mode": mode}
+        })
+        devices = db("GET", "companion_devices", params={
+            "select": "id,expo_push_token", "user_id": f"eq.{user_id}",
+            "active": "eq.true", "notifications_enabled": "eq.true"
+        })
+        sent = 0
+        for device in devices:
+            token = device.get("expo_push_token")
+            if not token:
+                continue
+            outcome = _send_voice_call_push(token, call_session["id"], reminder["title"], mode)
+            db("POST", "push_deliveries", payload={
+                "user_id": user_id, "device_id": device["id"], "reminder_id": reminder["id"],
+                "provider": "expo", "status": outcome["status"], "provider_response": outcome
+            })
+            sent += outcome["status"] == "sent"
+        results.append({"reminder_id": reminder["id"], "session_id": call_session["id"],
+                        "devices_notified": sent, "mode": mode})
+    return {"processed": len(results), "results": results,
+            "note": "Push wakes the app when Android permits. Full-screen native ringing requires the Android development build."}

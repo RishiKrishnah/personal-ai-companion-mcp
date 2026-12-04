@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { useAudioStream, requestRecordingPermissionsAsync } from 'expo-audio';
+import Constants from 'expo-constants';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
   endVoiceCall,
@@ -8,9 +9,10 @@ import {
   getVoiceSessions,
   type VoiceCallSession
 } from '../../lib/voice-calls';
-import { GeminiLiveConnection } from '../../lib/gemini-live-audio';
+import type { GeminiLiveConnection as GeminiLiveConnectionType } from '../../lib/gemini-live-audio';
 
 export default function VoiceCallScreen() {
+  const isExpoGo = Constants.executionEnvironment === 'storeClient';
   const { sessionId } = useLocalSearchParams<{ sessionId: string }>();
   const router = useRouter();
   const [call, setCall] = useState<VoiceCallSession | null>(null);
@@ -21,7 +23,7 @@ export default function VoiceCallScreen() {
   const [status, setStatus] = useState('Preparing your call…');
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
-  const connectionRef = useRef<GeminiLiveConnection | null>(null);
+  const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
 
   const onMicrophoneBuffer = useCallback((buffer: { data: ArrayBuffer; sampleRate: number }) => {
@@ -52,6 +54,11 @@ export default function VoiceCallScreen() {
   }, [sessionId]);
 
   async function connectAudio() {
+    const { GeminiLiveConnection } = await import('../../lib/gemini-live-audio');
+    if (isExpoGo) {
+      setError('Gemini Live audio requires an Android development build. Other app features are available in Expo Go.');
+      return;
+    }
     if (!sessionId || connecting || connected) return;
     setConnecting(true);
     setError('');
@@ -124,7 +131,7 @@ export default function VoiceCallScreen() {
           </View>
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}
-        {!connected && (
+        {!connected && !isExpoGo && (
           <Pressable disabled={loading || connecting || !call} onPress={connectAudio} style={[styles.connectButton, (loading || connecting || !call) && { opacity: 0.55 }]}>
             <Text style={styles.connectText}>{connecting ? 'Connecting…' : 'Connect audio'}</Text>
           </Pressable>

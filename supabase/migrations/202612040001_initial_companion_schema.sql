@@ -16,6 +16,7 @@ create table if not exists public.reminders (
   notes text not null default '',
   due_at timestamptz not null,
   status text not null default 'pending' check (status in ('pending','completed','cancelled')),
+  mode text not null default 'supabase',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   completed_at timestamptz

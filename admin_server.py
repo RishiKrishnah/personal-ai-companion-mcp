@@ -294,6 +294,26 @@ def dispatch_due(admin=Depends(current_admin)):
     return {"processed": len(results), "results": results}
 
 
+@app.post("/api/internal/dispatch/due")
+def scheduled_dispatch_due(x_dispatch_secret: str | None = Header(default=None)):
+    # Render Cron can call this endpoint without storing a short-lived user JWT.
+    expected = os.getenv("COMPANION_DISPATCH_SECRET", "")
+    if not expected or not x_dispatch_secret or not __import__("hmac").compare_digest(x_dispatch_secret, expected):
+        raise HTTPException(401, "Invalid dispatch secret")
+    now = datetime.now(timezone.utc).isoformat()
+    rows = db("GET", "reminders", params={"select": "id,user_id,title,due_at,status", "status": "eq.pending",
+              "due_at": f"lte.{now}", "limit": "100"})
+    results = []
+    for reminder in rows:
+        try:
+            result = dispatch(DispatchInput(reminder_id=reminder["id"]), {"user_id": None})
+            results.append({"reminder_id": reminder["id"], **result})
+        except HTTPException as exc:
+            results.append({"reminder_id": reminder["id"], "error": exc.detail})
+    audit(None, "push.cron_batch_dispatched", "push", details={"processed": len(results)})
+    return {"processed": len(results), "results": results}
+
+
 @app.get("/api/admin/push-deliveries")
 def push_deliveries(limit: int = 100, admin=Depends(current_admin)):
     limit = max(1, min(limit, 500))

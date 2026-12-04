@@ -1,10 +1,10 @@
 FROM python:3.12-slim
 
 WORKDIR /app
-COPY pyproject.toml README.md ./
+COPY pyproject.toml README.md requirements.txt ./
 COPY companion ./companion
 COPY server.py ./
-RUN pip install --no-cache-dir "mcp[cli]>=2.0,<3.0"
+RUN pip install --no-cache-dir -r requirements.txt
 
 ENV MCP_HOST=0.0.0.0
 ENV MCP_PORT=8000

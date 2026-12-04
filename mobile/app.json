@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "Personal AI Companion",
+    "slug": "personal-ai-companion",
+    "scheme": "personalai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.personalai.companion",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#101827"
+      }
+    },
+    "plugins": ["expo-router"],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

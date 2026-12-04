@@ -466,3 +466,116 @@ def end_voice_call(session_id: str, user=Depends(authenticated_user)):
         "session_id": session_id, "user_id": user["user_id"], "event": "completed"
     })
     return {"item": rows[0] if rows else None}
+
+
+def _inside_quiet_hours(now_local, start_value: str | None, end_value: str | None) -> bool:
+    if not start_value or not end_value:
+        return False
+    current = now_local.strftime("%H:%M")
+    if start_value <= end_value:
+        return start_value <= current < end_value
+    return current >= start_value or current < end_value
+
+
+def _send_voice_call_push(token: str, session_id: str, title: str, mode: str) -> dict[str, Any]:
+    is_automatic = mode in {"automatic", "both"}
+    payload = {
+        "to": token,
+        "title": "Incoming companion call" if is_automatic else "Reminder from your companion",
+        "body": title if is_automatic else f"Tap Call to talk about: {title}",
+        "data": {"type": "voice_call", "session_id": session_id, "incoming_mode": mode},
+        "sound": "default",
+        "priority": "high",
+        "channelId": "deadline-alerts",
+        "categoryId": "VOICE_CALL",
+    }
+    try:
+        response = httpx.post(EXPO_PUSH_URL, json=payload, timeout=20)
+        response.raise_for_status()
+        ticket = response.json().get("data", {})
+        return {"status": "sent" if ticket.get("status") == "ok" else "failed", "ticket": ticket}
+    except Exception as exc:
+        return {"status": "failed", "error": str(exc)[:400]}
+
+
+@app.post("/api/internal/voice/dispatch/due")
+def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=None)):
+    """Create opt-in in-app call invitations for reminders that became due."""
+    import hmac
+    from zoneinfo import ZoneInfo
+
+    expected = os.getenv("COMPANION_DISPATCH_SECRET", "")
+    if not expected or not x_dispatch_secret or not hmac.compare_digest(x_dispatch_secret, expected):
+        raise HTTPException(401, "Invalid dispatch secret")
+
+    now = datetime.now(timezone.utc)
+    due = db("GET", "reminders", params={
+        "select": "id,user_id,title,notes,due_at,status",
+        "status": "eq.pending", "due_at": f"lte.{now.isoformat()}",
+        "order": "due_at.asc", "limit": "100"
+    })
+    results = []
+    for reminder in due:
+        user_id = reminder["user_id"]
+        preferences = db("GET", "voice_call_preferences", params={
+            "select": "*", "user_id": f"eq.{user_id}", "limit": "1"
+        })
+        if not preferences or not preferences[0].get("enabled"):
+            continue
+        pref = preferences[0]
+        try:
+            local_now = now.astimezone(ZoneInfo(pref.get("timezone") or "Asia/Kolkata"))
+        except Exception:
+            local_now = now
+        if _inside_quiet_hours(local_now, pref.get("quiet_hours_start"), pref.get("quiet_hours_end")):
+            continue
+
+        # Enforce a per-local-day call cap and one invitation per reminder.
+        local_midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_start_utc = local_midnight.astimezone(timezone.utc).isoformat()
+        prior_today = db("GET", "voice_call_sessions", params={
+            "select": "id", "user_id": f"eq.{user_id}",
+            "created_at": f"gte.{day_start_utc}", "limit": "31"
+        })
+        if len(prior_today) >= int(pref.get("max_calls_per_day", 5)):
+            continue
+        existing = db("GET", "voice_call_sessions", params={
+            "select": "id", "reminder_id": f"eq.{reminder['id']}", "limit": "1"
+        })
+        if existing:
+            continue
+
+        mode = pref.get("incoming_mode", "both")
+        initiation_mode = "automatic" if mode in {"automatic", "both"} else "notification"
+        created = db("POST", "voice_call_sessions", payload={
+            "user_id": user_id, "reminder_id": reminder["id"], "status": "ringing",
+            "initiation_mode": initiation_mode, "transport": "webrtc",
+            "ai_provider": "openai_realtime", "title": reminder["title"],
+            "context": {"notes": reminder.get("notes", "")}
+        })
+        if not created:
+            continue
+        call_session = created[0]
+        db("POST", "voice_call_events", payload={
+            "session_id": call_session["id"], "user_id": user_id, "event": "ringing",
+            "details": {"mode": mode}
+        })
+        devices = db("GET", "companion_devices", params={
+            "select": "id,expo_push_token", "user_id": f"eq.{user_id}",
+            "active": "eq.true", "notifications_enabled": "eq.true"
+        })
+        sent = 0
+        for device in devices:
+            token = device.get("expo_push_token")
+            if not token:
+                continue
+            outcome = _send_voice_call_push(token, call_session["id"], reminder["title"], mode)
+            db("POST", "push_deliveries", payload={
+                "user_id": user_id, "device_id": device["id"], "reminder_id": reminder["id"],
+                "provider": "expo", "status": outcome["status"], "provider_response": outcome
+            })
+            sent += outcome["status"] == "sent"
+        results.append({"reminder_id": reminder["id"], "session_id": call_session["id"],
+                        "devices_notified": sent, "mode": mode})
+    return {"processed": len(results), "results": results,
+            "note": "Push wakes the app when Android permits. Full-screen native ringing requires the Android development build."}

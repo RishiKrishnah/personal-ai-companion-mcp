@@ -19,7 +19,8 @@ def future_iso():
 def test_status_is_mock_online():
     status = service.assistant_status()
     assert status["status"] == "online"
-    assert status["mode"] == "mock"
+    assert status["mode"] == "local-json"
+    assert status["storage"] == "local-json-development"
 
 
 def test_create_and_list_reminder():

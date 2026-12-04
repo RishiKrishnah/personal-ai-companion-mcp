@@ -398,60 +398,84 @@ def respond_to_voice_call(session_id: str, body: VoiceSessionResponse,
     return {"item": rows[0]}
 
 
-@app.post("/api/voice/sessions/{session_id}/realtime-credential")
-def create_realtime_credential(session_id: str, user=Depends(authenticated_user)):
+@app.post("/api/voice/sessions/{session_id}/live-credential")
+def create_gemini_live_credential(session_id: str, user=Depends(authenticated_user)):
+    """Mint a one-use Gemini Live API ephemeral token for an accepted in-app call."""
     session = _voice_session_for_user(session_id, user["user_id"])
     if session["status"] != "accepted":
         raise HTTPException(409, "Accept the incoming call before connecting audio")
-    api_key = os.getenv("OPENAI_API_KEY", "")
+    api_key = os.getenv("GEMINI_API_KEY", "")
     if not api_key:
-        raise HTTPException(503, "Voice calling is not configured on the server (OPENAI_API_KEY missing)")
-    model = os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1")
+        raise HTTPException(503, "Gemini Live is not configured on the server (GEMINI_API_KEY missing)")
+
+    model = os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live")
     instructions = (
         "You are Personal AI Companion, speaking on an in-app reminder call. "
         "Start by briefly identifying yourself and explaining the reminder. "
         "Let the user interrupt you naturally. Ask what they want to do. "
-        "Do not claim to complete, postpone, or create anything unless the trusted app server "
-        "confirms the action. If the user asks for an action not available in this call, explain that."
+        "The user may ask you to complete or postpone this reminder, or create another reminder. "
+        "Never claim an action was completed unless the trusted app backend confirms it. "
+        "Do not invent reminder details. Keep responses concise and conversational. "
+        "This is a private in-app internet call, not a telephone call."
+        + f" Current reminder: {session['title']}."
     )
-    try:
-        response = httpx.post(
-            "https://api.openai.com/v1/realtime/client_secrets",
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
-                     "OpenAI-Safety-Identifier": user["user_id"][:128]},
-            json={
-                "expires_after": {"anchor": "created_at", "seconds": 600},
-                "session": {
-                    "type": "realtime",
-                    "model": model,
-                    "output_modalities": ["audio"],
-                    "instructions": instructions + f" Reminder: {session['title']}",
-                    "audio": {
-                        "input": {"turn_detection": {"type": "server_vad"},
-                                  "noise_reduction": {"type": "near_field"}},
-                        "output": {"voice": "marin"}
+    now = datetime.now(timezone.utc)
+    expires = (now + timedelta(minutes=5)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    token_payload = {
+        "uses": 1,
+        "expireTime": expires,
+        "liveConnectConstraints": {
+            "model": f"models/{model}",
+            "config": {
+                "responseModalities": ["AUDIO"],
+                "systemInstruction": {"parts": [{"text": instructions}]},
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {"voiceName": os.getenv("GEMINI_LIVE_VOICE", "Aoede")}
                     }
                 }
-            },
+            }
+        }
+    }
+    try:
+        response = httpx.post(
+            "https://generativelanguage.googleapis.com/v1beta/auth_tokens",
+            headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
+            json=token_payload,
             timeout=20
         )
         response.raise_for_status()
-        secret = response.json()
+        token_result = response.json()
     except httpx.HTTPStatusError as exc:
-        raise HTTPException(502, f"Realtime credential request failed ({exc.response.status_code})")
+        detail = "Gemini Live token provisioning failed"
+        try:
+            detail += f" ({exc.response.status_code}): {exc.response.text[:500]}"
+        except Exception:
+            detail += f" ({exc.response.status_code})"
+        raise HTTPException(502, detail)
     except httpx.HTTPError:
-        raise HTTPException(502, "Realtime service is temporarily unavailable")
+        raise HTTPException(502, "Gemini Live is temporarily unavailable")
+
+    token_name = token_result.get("name")
+    if not token_name:
+        raise HTTPException(502, "Gemini Live did not return an ephemeral token")
     db("PATCH", "voice_call_sessions", params={
         "id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}"
-    }, payload={"status": "connecting"})
+    }, payload={"status": "connecting", "ai_provider": "gemini_live", "transport": "websocket"})
     db("POST", "voice_call_events", payload={
-        "session_id": session_id, "user_id": user["user_id"], "event": "realtime_credential_issued",
-        "details": {"model": model}
+        "session_id": session_id, "user_id": user["user_id"], "event": "gemini_live_token_issued",
+        "details": {"model": model, "expires_at": token_result.get("expireTime")}
     })
-    # The short-lived client secret is returned once; the long-lived API key never leaves Render.
-    return {"client_secret": secret.get("value"), "expires_at": secret.get("expires_at"),
-            "session": secret.get("session"), "transport": "webrtc"}
-
+    # The one-use ephemeral token is returned; GEMINI_API_KEY never leaves Render.
+    return {
+        "ephemeral_token": token_name,
+        "expires_at": token_result.get("expireTime", expires),
+        "model": model,
+        "websocket_url": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained",
+        "transport": "websocket",
+        "input_audio": "audio/pcm;rate=16000",
+        "output_audio": "audio/pcm;rate=24000"
+    }
 
 @app.post("/api/voice/sessions/{session_id}/end")
 def end_voice_call(session_id: str, user=Depends(authenticated_user)):

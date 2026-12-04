@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Authorize Personal AI Companion</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:#0b1020; color:#eef2ff; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; background:radial-gradient(ellipse at top,#1e2a49 0,#0b1020 55%); }
+    main { width:min(100%,520px); border:1px solid #34415f; border-radius:20px; padding:30px; background:#111a2d; box-shadow:0 24px 80px #0008; }
+    .brand { display:flex; align-items:center; gap:12px; margin-bottom:24px; }
+    .mark { width:42px; height:42px; border-radius:13px; display:grid; place-items:center; background:#3156a5; font-size:22px; }
+    h1 { font-size:24px; margin:0 0 8px; }
+    p { color:#bac6df; line-height:1.55; }
+    .muted { color:#8fa0c1; font-size:13px; }
+    .panel { margin:22px 0; border:1px solid #34415f; border-radius:14px; padding:16px; background:#0d1526; }
+    .row { display:flex; justify-content:space-between; gap:16px; padding:8px 0; border-bottom:1px solid #26334d; }
+    .row:last-child { border:0; }
+    .row span:first-child { color:#91a2c4; }
+    ul { margin:10px 0 0; padding-left:22px; color:#dce5f7; }
+    li { margin:6px 0; }
+    label { display:block; margin:14px 0 6px; color:#dce5f7; font-size:14px; }
+    input { width:100%; border:1px solid #465675; border-radius:10px; background:#0a1221; color:#fff; padding:12px 13px; font:inherit; }
+    button { border:0; border-radius:10px; padding:12px 16px; font:600 14px inherit; cursor:pointer; }
+    button:disabled { opacity:.55; cursor:wait; }
+    .primary { background:#6d91f5; color:#081126; }
+    .secondary { background:#253450; color:#e8efff; border:1px solid #465675; }
+    .actions { display:flex; gap:10px; margin-top:20px; }
+    .actions button { flex:1; }
+    .hidden { display:none !important; }
+    #message { min-height:22px; margin-top:14px; font-size:14px; color:#fbbf7a; overflow-wrap:anywhere; }
+    .success { color:#8ee0b0 !important; }
+    .danger { color:#ff9a9a !important; }
+    .divider { text-align:center; color:#8392ae; margin:14px 0; font-size:13px; }
+    a { color:#a9c0ff; }
+    @media(max-width:480px) { main { padding:22px; } .actions { flex-direction:column; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="brand"><div class="mark">✦</div><div><strong>Personal AI Companion</strong><div class="muted">Secure account authorization</div></div></div>
+
+  <section id="setup-error" class="hidden">
+    <h1>Setup required</h1>
+    <p id="setup-text"></p>
+    <p class="muted">The publishable/anon key belongs in consent/config.js. Never use a Supabase service_role key in a browser.</p>
+  </section>
+
+  <section id="login" class="hidden">
+    <h1>Sign in to continue</h1>
+    <p>Sign in to your Personal AI Companion account before reviewing this authorization request.</p>
+    <label for="email">Email address</label>
+    <input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+    <label for="password">Password (for password sign-in)</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="Your Supabase account password">
+    <div class="actions">
+      <button id="password-login" class="primary">Sign in</button>
+      <button id="magic-link" class="secondary">Email me a sign-in link</button>
+    </div>
+    <div id="message"></div>
+    <p class="muted">The email link will return to this exact authorization request. If you don't have an account, create one through your configured Supabase sign-up flow first.</p>
+  </section>
+
+  <section id="consent" class="hidden">
+    <h1>Authorize this application?</h1>
+    <p><strong id="client-name">An application</strong> wants permission to connect to your account. Review the details before continuing.</p>
+    <div class="panel">
+      <div class="row"><span>Application</span><strong id="client-detail">—</strong></div>
+      <div class="row"><span>Redirect address</span><strong id="redirect-detail" style="max-width:65%;text-align:right;overflow-wrap:anywhere">—</strong></div>
+      <div>
+        <p style="margin-bottom:4px"><strong>Requested scopes</strong></p>
+        <ul id="scope-list"><li>No scopes listed</li></ul>
+      </div>
+    </div>
+    <p class="muted">Approving allows this application to complete its OAuth connection. Only approve requests you recognize and trust.</p>
+    <div class="actions">
+      <button id="deny" class="secondary">Deny</button>
+      <button id="approve" class="primary">Approve access</button>
+    </div>
+    <div id="message-consent"></div>
+  </section>
+</main>
+
+<script type="module">
+  import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+  const config = window.PERSONAL_AI_COMPANION_CONFIG || {};
+  const setupError = document.getElementById("setup-error");
+  const login = document.getElementById("login");
+  const consent = document.getElementById("consent");
+  const message = document.getElementById("message");
+  const consentMessage = document.getElementById("message-consent");
+  const authorizationId = new URLSearchParams(window.location.search).get("authorization_id");
+  let supabase;
+  let busy = false;
+
+  function show(section) {
+    [setupError, login, consent].forEach(el => el.classList.add("hidden"));
+    section.classList.remove("hidden");
+  }
+  function setMessage(el, text, kind = "") {
+    el.textContent = text;
+    el.className = kind;
+  }
+  function setBusy(value) {
+    busy = value;
+    ["password-login","magic-link","approve","deny"].forEach(id => {
+      const button = document.getElementById(id);
+      if (button) button.disabled = value;
+    });
+  }
+  function failSetup(text) {
+    document.getElementById("setup-text").textContent = text;
+    show(setupError);
+  }
+  if (!config.supabaseUrl || !config.supabasePublishableKey ||
+      config.supabasePublishableKey.includes("PASTE_YOUR_")) {
+    failSetup("Add your Supabase publishable key (or legacy anon key) to consent/config.js, commit it, and let Cloudflare Pages redeploy.");
+  } else if (!authorizationId) {
+    failSetup("The authorization_id parameter is missing. Start the connection again from ChatGPT.");
+  } else {
+    supabase = createClient(config.supabaseUrl, config.supabasePublishableKey, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    });
+    await initialize();
+  }
+
+  async function initialize() {
+    const { data: { session }, error } = await supabase.auth.getSession();
+    if (error) {
+      show(login);
+      setMessage(message, error.message, "danger");
+      return;
+    }
+    if (!session) {
+      show(login);
+      return;
+    }
+    await loadAuthorization();
+  }
+
+  async function loadAuthorization() {
+    show(consent);
+    setMessage(consentMessage, "Loading authorization details…");
+    const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId);
+    if (error) {
+      show(login);
+      setMessage(message, "Could not load the authorization request: " + error.message, "danger");
+      return;
+    }
+    if (data && !("authorization_id" in data) && data.redirect_url) {
+      window.location.assign(data.redirect_url);
+      return;
+    }
+    const client = data?.client || {};
+    const clientName = client.name || client.client_name || "Unknown application";
+    document.getElementById("client-name").textContent = clientName;
+    document.getElementById("client-detail").textContent = clientName;
+    document.getElementById("redirect-detail").textContent = data?.redirect_uri || "Not provided";
+    const scopes = (data?.scope || "").split(/\s+/).filter(Boolean);
+    const list = document.getElementById("scope-list");
+    list.replaceChildren();
+    if (!scopes.length) {
+      const li = document.createElement("li");
+      li.textContent = "No OAuth scopes requested";
+      list.append(li);
+    } else {
+      scopes.forEach(scope => {
+        const li = document.createElement("li");
+        li.textContent = scope;
+        list.append(li);
+      });
+    }
+    setMessage(consentMessage, "");
+  }
+
+  document.getElementById("password-login").addEventListener("click", async () => {
+    if (busy) return;
+    const email = document.getElementById("email").value.trim();
+    const password = document.getElementById("password").value;
+    if (!email || !password) return setMessage(message, "Enter your email and password.", "danger");
+    setBusy(true);
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    setBusy(false);
+    if (error) return setMessage(message, error.message, "danger");
+    await loadAuthorization();
+  });
+
+  document.getElementById("magic-link").addEventListener("click", async () => {
+    if (busy) return;
+    const email = document.getElementById("email").value.trim();
+    if (!email) return setMessage(message, "Enter your email address first.", "danger");
+    setBusy(true);
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: window.location.href }
+    });
+    setBusy(false);
+    if (error) return setMessage(message, error.message, "danger");
+    setMessage(message, "Sign-in link sent. Open it from this browser to continue the authorization.", "success");
+  });
+
+  document.getElementById("approve").addEventListener("click", async () => {
+    if (busy) return;
+    setBusy(true);
+    setMessage(consentMessage, "Approving…");
+    const { data, error } = await supabase.auth.oauth.approveAuthorization(authorizationId);
+    setBusy(false);
+    if (error) return setMessage(consentMessage, error.message, "danger");
+    if (!data?.redirect_url) return setMessage(consentMessage, "Supabase did not return a redirect URL.", "danger");
+    window.location.assign(data.redirect_url);
+  });
+
+  document.getElementById("deny").addEventListener("click", async () => {
+    if (busy) return;
+    setBusy(true);
+    setMessage(consentMessage, "Denying authorization…");
+    const { data, error } = await supabase.auth.oauth.denyAuthorization(authorizationId);
+    setBusy(false);
+    if (error) return setMessage(consentMessage, error.message, "danger");
+    if (!data?.redirect_url) return setMessage(consentMessage, "Supabase did not return a redirect URL.", "danger");
+    window.location.assign(data.redirect_url);
+  });
+</script>
+<script src="/config.js"></script>
+</body>
+</html>

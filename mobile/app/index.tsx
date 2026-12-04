@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { initializeReminderNotifications, syncReminderAlerts } from '../lib/reminder-notifications';
+import { registerPushDevice } from '../lib/push-registration';
 
 type Reminder = { id: string; title: string; notes: string; due_at: string; status: string };
 
@@ -43,8 +44,11 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (!session) { setReminders([]); return; }
-    void initializeReminderNotifications();
-    void loadReminders();
+    void (async () => {
+      const notificationsAllowed = await initializeReminderNotifications();
+      if (notificationsAllowed) await registerPushDevice();
+      await loadReminders();
+    })();
   }, [session]);
 
   useEffect(() => {

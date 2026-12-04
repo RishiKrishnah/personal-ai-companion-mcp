@@ -1,9 +1,11 @@
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { supabase } from '../lib/supabase';
 import { cancelReminderAlerts } from '../lib/reminder-notifications';
+import { respondToVoiceCall } from '../lib/voice-calls';
 
 export default function RootLayout() {
   useEffect(() => {
@@ -11,13 +13,30 @@ export default function RootLayout() {
     const handled = new Set<string>();
 
     const processResponse = async (response: Notifications.NotificationResponse | null) => {
-      if (!response || response.actionIdentifier !== 'COMPLETE_REMINDER') return;
-      const reminderId = response.notification.request.content.data?.reminderId;
-      if (typeof reminderId !== 'string') return;
-
+      if (!response) return;
+      const data = response.notification.request.content.data as Record<string, unknown>;
       const responseKey = `${response.notification.request.identifier}:${response.actionIdentifier}`;
       if (handled.has(responseKey)) return;
       handled.add(responseKey);
+
+      if (data?.type === 'voice_call') {
+        const sessionId = data.session_id;
+        if (typeof sessionId !== 'string') return;
+        try {
+          const status = response.actionIdentifier === 'DECLINE_VOICE_CALL' ? 'declined' : 'accepted';
+          await respondToVoiceCall(sessionId, status);
+          if (status === 'accepted') {
+            router.push({ pathname: '/voice-call/[sessionId]', params: { sessionId } });
+          }
+        } catch (error) {
+          Alert.alert('Voice call', error instanceof Error ? error.message : 'Unable to process this call.');
+        }
+        return;
+      }
+
+      if (response.actionIdentifier !== 'COMPLETE_REMINDER') return;
+      const reminderId = data?.reminderId;
+      if (typeof reminderId !== 'string') return;
 
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;

@@ -1,0 +1,281 @@
+"""Standalone secure admin API/dashboard for Personal AI Companion.
+
+Run as a separate Render web service from the MCP server:
+  uvicorn admin_server:app --host 0.0.0.0 --port $PORT
+Only UUIDs listed in COMPANION_ADMIN_USER_IDS may use /api/admin/*.
+"""
+from __future__ import annotations
+
+import json
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import httpx
+import jwt
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from jwt import PyJWKClient
+from pydantic import BaseModel, Field
+
+SUPABASE_URL = os.getenv("COMPANION_SUPABASE_URL", "").rstrip("/")
+SUPABASE_SERVICE_KEY = os.getenv("COMPANION_SUPABASE_SERVICE_ROLE_KEY", "")
+SUPABASE_ISSUER = os.getenv("COMPANION_SUPABASE_ISSUER", f"{SUPABASE_URL}/auth/v1").rstrip("/")
+SUPABASE_PUBLISHABLE_KEY = os.getenv("COMPANION_SUPABASE_PUBLISHABLE_KEY", "")
+ADMIN_IDS = {v.strip() for v in os.getenv("COMPANION_ADMIN_USER_IDS", "").split(",") if v.strip()}
+EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+_jwks = PyJWKClient(f"{SUPABASE_ISSUER}/.well-known/jwks.json", cache_keys=True, lifespan=300) if SUPABASE_ISSUER else None
+
+app = FastAPI(title="Personal AI Companion Admin API", version="1.0.0")
+WEB_DIR = Path(__file__).parent / "admin"
+app.mount("/assets", StaticFiles(directory=WEB_DIR / "assets", check_dir=False), name="assets")
+
+
+def require_config() -> None:
+    if not SUPABASE_URL or not SUPABASE_SERVICE_KEY or not _jwks:
+        raise HTTPException(503, "Admin API is not configured. Set Supabase server credentials and issuer.")
+
+
+async def current_admin(authorization: str | None = Header(default=None)) -> dict[str, str]:
+    require_config()
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(401, "Sign in required")
+    token = authorization[7:]
+    try:
+        key = _jwks.get_signing_key_from_jwt(token).key
+        claims = jwt.decode(token, key, algorithms=["ES256", "RS256"], audience="authenticated",
+                            issuer=SUPABASE_ISSUER, leeway=30,
+                            options={"require": ["exp", "iat", "sub", "iss", "aud"]})
+        user_id = str(UUID(claims["sub"]))
+    except Exception:
+        raise HTTPException(401, "Invalid or expired Supabase session")
+    if user_id not in ADMIN_IDS:
+        raise HTTPException(403, "This account is not an authorized administrator")
+    return {"user_id": user_id}
+
+
+def db(method: str, table: str, *, params: dict[str, str] | None = None,
+       payload: Any = None, prefer: str = "return=representation") -> list[dict[str, Any]]:
+    require_config()
+    headers = {"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
+               "Content-Type": "application/json", "Accept": "application/json", "Prefer": prefer}
+    try:
+        r = httpx.request(method, f"{SUPABASE_URL}/rest/v1/{table}", headers=headers,
+                          params=params, json=payload, timeout=20)
+        r.raise_for_status()
+        return r.json() if r.content else []
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(502, f"Database request failed ({exc.response.status_code})")
+    except httpx.HTTPError:
+        raise HTTPException(502, "Database service is temporarily unavailable")
+
+
+def audit(admin_id: str, action: str, entity_type: str, entity_id: str | None = None,
+          details: dict[str, Any] | None = None) -> None:
+    db("POST", "activity_logs", payload={"actor_user_id": admin_id, "action": action,
+       "entity_type": entity_type, "entity_id": entity_id, "details": details or {}})
+
+
+class ReminderInput(BaseModel):
+    user_id: str
+    title: str = Field(min_length=1, max_length=200)
+    notes: str = ""
+    due_at: datetime
+    status: str = "pending"
+
+
+class ReminderPatch(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    notes: str | None = None
+    due_at: datetime | None = None
+    status: str | None = None
+
+
+class SettingsInput(BaseModel):
+    user_id: str
+    enabled: bool = True
+    lead_minutes: int = Field(default=15, ge=0, le=1440)
+    repeat_minutes: int = Field(default=5, ge=1, le=1440)
+    repeat_until_minutes: int = Field(default=60, ge=0, le=10080)
+    sound_enabled: bool = True
+    vibration_enabled: bool = True
+
+
+class CallPatch(BaseModel):
+    status: str = Field(min_length=2, max_length=40)
+
+
+class DispatchInput(BaseModel):
+    reminder_id: str
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "personal-ai-companion-admin", "configured": bool(SUPABASE_URL and SUPABASE_SERVICE_KEY and ADMIN_IDS)}
+
+
+@app.get("/config.js")
+def frontend_config():
+    # Publishable key only; never expose the service-role key.
+    payload = {"supabaseUrl": SUPABASE_URL, "supabasePublishableKey": SUPABASE_PUBLISHABLE_KEY}
+    return Response("window.PAC_CONFIG = " + json.dumps(payload) + ";", media_type="application/javascript")
+
+
+@app.get("/")
+def dashboard():
+    return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/api/admin/overview")
+def overview(admin=Depends(current_admin)):
+    reminders = db("GET", "reminders", params={"select": "id,status,due_at", "order": "created_at.desc", "limit": "500"})
+    calls = db("GET", "call_requests", params={"select": "id,status,mode,created_at", "order": "created_at.desc", "limit": "200"})
+    devices = db("GET", "companion_devices", params={"select": "id,platform,last_seen_at,notifications_enabled"})
+    deliveries = db("GET", "push_deliveries", params={"select": "id,status,created_at", "order": "created_at.desc", "limit": "200"})
+    return {"reminders_total": len(reminders), "reminders_pending": sum(x["status"] == "pending" for x in reminders),
+            "calls_total": len(calls), "devices_total": len(devices),
+            "push_sent": sum(x["status"] == "sent" for x in deliveries),
+            "push_failed": sum(x["status"] == "failed" for x in deliveries)}
+
+
+@app.get("/api/admin/reminders")
+def reminders(status: str = "all", user_id: str | None = None, admin=Depends(current_admin)):
+    params = {"select": "*", "order": "due_at.asc", "limit": "500"}
+    if status != "all": params["status"] = f"eq.{status}"
+    if user_id: params["user_id"] = f"eq.{user_id}"
+    return {"items": db("GET", "reminders", params=params)}
+
+
+@app.post("/api/admin/reminders")
+def create_reminder(body: ReminderInput, admin=Depends(current_admin)):
+    if body.status not in {"pending", "completed", "cancelled"}: raise HTTPException(422, "Invalid reminder status")
+    record = body.model_dump(mode="json")
+    record["created_by_admin"] = admin["user_id"]
+    rows = db("POST", "reminders", payload=record)
+    if rows: audit(admin["user_id"], "reminder.created", "reminder", rows[0]["id"], {"user_id": body.user_id})
+    return {"item": rows[0] if rows else None}
+
+
+@app.patch("/api/admin/reminders/{reminder_id}")
+def update_reminder(reminder_id: str, body: ReminderPatch, admin=Depends(current_admin)):
+    updates = body.model_dump(exclude_unset=True, mode="json")
+    if "status" in updates and updates["status"] not in {"pending", "completed", "cancelled"}:
+        raise HTTPException(422, "Invalid reminder status")
+    if updates.get("status") == "completed": updates["completed_at"] = datetime.now(timezone.utc).isoformat()
+    rows = db("PATCH", "reminders", params={"id": f"eq.{reminder_id}"}, payload=updates)
+    if not rows: raise HTTPException(404, "Reminder not found")
+    audit(admin["user_id"], "reminder.updated", "reminder", reminder_id, updates)
+    return {"item": rows[0]}
+
+
+@app.get("/api/admin/settings")
+def get_settings(user_id: str, admin=Depends(current_admin)):
+    rows = db("GET", "notification_settings", params={"select": "*", "user_id": f"eq.{user_id}", "limit": "1"})
+    return {"item": rows[0] if rows else {"user_id": user_id, "enabled": True, "lead_minutes": 15,
+            "repeat_minutes": 5, "repeat_until_minutes": 60, "sound_enabled": True, "vibration_enabled": True}}
+
+
+@app.put("/api/admin/settings")
+def put_settings(body: SettingsInput, admin=Depends(current_admin)):
+    payload = body.model_dump()
+    rows = db("POST", "notification_settings", params={"on_conflict": "user_id"},
+              payload=payload, prefer="resolution=merge-duplicates,return=representation")
+    audit(admin["user_id"], "notification_settings.updated", "notification_settings", body.user_id,
+          {k: v for k, v in payload.items() if k != "user_id"})
+    return {"item": rows[0] if rows else payload}
+
+
+@app.get("/api/admin/calls")
+def calls(admin=Depends(current_admin)):
+    return {"items": db("GET", "call_requests", params={"select": "*", "order": "created_at.desc", "limit": "500"})}
+
+
+@app.patch("/api/admin/calls/{call_id}")
+def update_call(call_id: str, body: CallPatch, admin=Depends(current_admin)):
+    allowed = {"queued_mock", "reviewed", "cancelled", "completed_mock", "failed"}
+    if body.status not in allowed: raise HTTPException(422, "Unsupported call request status")
+    rows = db("PATCH", "call_requests", params={"id": f"eq.{call_id}"}, payload={"status": body.status})
+    if not rows: raise HTTPException(404, "Call request not found")
+    audit(admin["user_id"], "call_request.status_changed", "call_request", call_id, {"status": body.status})
+    return {"item": rows[0], "note": "Call requests remain mock records; no phone call is placed."}
+
+
+@app.get("/api/admin/devices")
+def devices(admin=Depends(current_admin)):
+    return {"items": db("GET", "companion_devices", params={"select": "*", "order": "last_seen_at.desc", "limit": "500"})}
+
+
+@app.patch("/api/admin/devices/{device_id}")
+def update_device(device_id: str, enabled: bool, admin=Depends(current_admin)):
+    rows = db("PATCH", "companion_devices", params={"id": f"eq.{device_id}"}, payload={"active": enabled})
+    if not rows: raise HTTPException(404, "Device not found")
+    audit(admin["user_id"], "device.active_changed", "device", device_id, {"active": enabled})
+    return {"item": rows[0]}
+
+
+@app.get("/api/admin/activity")
+def activity(limit: int = 100, admin=Depends(current_admin)):
+    limit = max(1, min(limit, 500))
+    return {"items": db("GET", "activity_logs", params={"select": "*", "order": "created_at.desc", "limit": str(limit)})}
+
+
+def send_expo_message(token: str, title: str, body: str, data: dict[str, Any]) -> dict[str, Any]:
+    try:
+        r = httpx.post(EXPO_PUSH_URL, json={"to": token, "title": title, "body": body, "data": data,
+                         "sound": "default", "priority": "high"}, timeout=20)
+        r.raise_for_status()
+        result = r.json().get("data", {})
+        if result.get("status") == "ok": return {"status": "sent", "ticket": result}
+        return {"status": "failed", "error": result.get("message", "Expo rejected the notification")}
+    except Exception as exc:
+        return {"status": "failed", "error": str(exc)[:500]}
+
+
+@app.post("/api/admin/dispatch")
+def dispatch(body: DispatchInput, admin=Depends(current_admin)):
+    rows = db("GET", "reminders", params={"select": "*", "id": f"eq.{body.reminder_id}", "limit": "1"})
+    if not rows: raise HTTPException(404, "Reminder not found")
+    reminder = rows[0]
+    if reminder.get("status") != "pending": raise HTTPException(409, "Only pending reminders can be dispatched")
+    settings_rows = db("GET", "notification_settings", params={"select": "*", "user_id": f"eq.{reminder['user_id']}", "limit": "1"})
+    settings = settings_rows[0] if settings_rows else {"enabled": True}
+    if not settings.get("enabled", True): raise HTTPException(409, "Notifications are disabled for this user")
+    devices = db("GET", "companion_devices", params={"select": "*", "user_id": f"eq.{reminder['user_id']}", "active": "eq.true", "notifications_enabled": "eq.true"})
+    outcomes = []
+    for device in devices:
+        token = device.get("expo_push_token")
+        if not token: continue
+        result = send_expo_message(token, "Reminder alert", reminder["title"],
+                                   {"type": "reminder", "reminder_id": reminder["id"]})
+        record = {"user_id": reminder["user_id"], "device_id": device["id"], "reminder_id": reminder["id"],
+                  "status": result["status"], "provider": "expo", "provider_response": result}
+        db("POST", "push_deliveries", payload=record)
+        outcomes.append(result)
+    audit(admin["user_id"], "push.dispatched", "reminder", reminder["id"], {"devices": len(outcomes)})
+    return {"attempted": len(outcomes), "results": outcomes,
+            "note": "Push dispatch uses registered Expo tokens. A successful Expo ticket is not proof the device displayed the notification."}
+
+
+@app.post("/api/admin/dispatch/due")
+def dispatch_due(admin=Depends(current_admin)):
+    now = datetime.now(timezone.utc).isoformat()
+    rows = db("GET", "reminders", params={"select": "id,user_id,title,due_at,status", "status": "eq.pending",
+              "due_at": f"lte.{now}", "limit": "100"})
+    results = []
+    for reminder in rows:
+        try:
+            result = dispatch(DispatchInput(reminder_id=reminder["id"]), admin)
+            results.append({"reminder_id": reminder["id"], **result})
+        except HTTPException as exc:
+            results.append({"reminder_id": reminder["id"], "error": exc.detail})
+    audit(admin["user_id"], "push.due_batch_dispatched", "push", details={"processed": len(results)})
+    return {"processed": len(results), "results": results}
+
+
+@app.get("/api/admin/push-deliveries")
+def push_deliveries(limit: int = 100, admin=Depends(current_admin)):
+    limit = max(1, min(limit, 500))
+    return {"items": db("GET", "push_deliveries", params={"select": "*", "order": "created_at.desc", "limit": str(limit)})}

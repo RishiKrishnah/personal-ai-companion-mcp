@@ -11,7 +11,7 @@ export default function NewReminderScreen() {
 
   async function save() {
     if (!title.trim() || !due.trim()) return Alert.alert('Missing details', 'Enter a title and date/time.');
-    const parsed = new Date(due);
+    const parsed = new Date(due.trim().replace(' ', 'T'));
     if (Number.isNaN(parsed.getTime())) return Alert.alert('Invalid date', 'Use a date/time such as 2026-12-05 21:30.');
     setBusy(true);
     const { data: { user } } = await supabase.auth.getUser();

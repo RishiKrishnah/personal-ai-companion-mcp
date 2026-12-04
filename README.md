@@ -79,15 +79,17 @@ The dashboard can manually dispatch an individual reminder or all currently due 
 
 ## Phase 4: Internet-based voice calls (in-app VoIP)
 
-This feature uses WebRTC with the OpenAI Realtime API. It does **not** use a phone number, SIM dialling, PSTN, Exotel, or a carrier. The user must explicitly enable voice calls; the database default is disabled.
+This feature uses the **Gemini Live API** over a stateful WebSocket for low-latency, bidirectional audio. It does **not** use a phone number, SIM dialling, PSTN, Exotel, or a carrier. The user must explicitly enable voice calls; the database default is disabled. Gemini Live streams PCM audio (16 kHz input and 24 kHz output) and supports natural interruption/barge-in.
 
 ### Backend setup
 
 1. Apply `supabase/migrations/202612040003_in_app_voice_calls.sql` in the Supabase SQL Editor.
-2. Add these server-only environment variables to the **admin Render service**:
-   - `OPENAI_API_KEY` — OpenAI secret API key. Never add this to Expo/EAS variables or the mobile app.
-   - `OPENAI_REALTIME_MODEL=gpt-realtime-2.1` (optional; this is the default).
-3. Add a Render Cron Job that calls this endpoint once per minute:
+2. Add this server-only environment variable to the **admin Render service**:
+   - `GEMINI_API_KEY` — Google AI Studio Gemini API key. Never add it to Expo/EAS variables or the mobile app.
+3. Optional model and voice overrides:
+   - `GEMINI_LIVE_MODEL=gemini-3.8-live`
+   - `GEMINI_LIVE_VOICE=Aoede`
+4. Add a Render Cron Job that calls this endpoint once per minute:
    - Method: `POST`
    - URL: `https://admin-portal-personal-ai-companion-mcp.onrender.com/api/internal/voice/dispatch/due`
    - Header: `X-Dispatch-Secret: <same COMPANION_DISPATCH_SECRET configured on the admin service>`
@@ -99,13 +101,13 @@ The endpoint only creates invitations for pending reminders when voice calling i
 - `GET /api/voice/preferences` and `PUT /api/voice/preferences`: read/update opt-in, incoming mode (`automatic`, `notification`, or `both`), quiet hours, timezone and daily call limit.
 - `GET /api/voice/sessions`: list the signed-in user's recent call sessions.
 - `POST /api/voice/sessions/{id}/respond`: accept or decline a ringing session.
-- `POST /api/voice/sessions/{id}/realtime-credential`: mint a short-lived OpenAI Realtime client secret after acceptance.
+- `POST /api/voice/sessions/{id}/live-credential`: mint a one-use, short-lived Gemini Live ephemeral token after acceptance.
 - `POST /api/voice/sessions/{id}/end`: end an active session.
 
-The API verifies Supabase identity and session ownership. It never returns the long-lived OpenAI API key. Client secrets expire after ten minutes and are used to establish WebRTC audio.
+The API verifies Supabase identity and session ownership. It never returns the long-lived Gemini API key. The ephemeral token is limited to one use and expires after five minutes. The client connects to Gemini Live over the constrained WebSocket endpoint; the client sends 16 kHz PCM input and plays 24 kHz PCM output. The session setup includes the reminder context and companion instructions.
 
 ### Remaining mobile/native work
 
-The current mobile app does not yet implement the incoming-call screen, notification Call/Decline actions, WebRTC audio session, or native Android Telecom/CallKeep integration. Those require a custom EAS development build; Expo Go is not sufficient for validating native incoming-call UI. Automatic ringing while the app is backgrounded depends on Android delivering the push and allowing the native call service to start; it cannot be guaranteed when notifications are disabled, the device is offline, or the OS blocks background execution.
+The current mobile app does not yet implement the incoming-call screen, notification Call/Decline actions, Gemini Live WebSocket audio streaming, PCM microphone capture/playback, or native Android Telecom/CallKeep integration. Those require a custom EAS development build; Expo Go is not sufficient for validating native incoming-call UI or low-latency audio. Automatic ringing while the app is backgrounded depends on Android delivering the push and allowing the native call service to start; it cannot be guaranteed when notifications are disabled, the device is offline, or the OS blocks background execution.
 
 The selected mode is `both`: the intended experience is native incoming-call ringing plus a notification with a Call action. The app must still provide a visible decline option, quiet hours, microphone permission and a clear way to disable voice calls. Do not enable production calling until the mobile/native stage is implemented and tested.

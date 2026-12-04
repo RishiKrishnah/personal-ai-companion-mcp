@@ -1,0 +1,15 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY companion ./companion
+COPY server.py ./
+RUN pip install --no-cache-dir "mcp[cli]>=2.0,<3.0"
+
+ENV MCP_HOST=0.0.0.0
+ENV MCP_PORT=8000
+ENV COMPANION_DATA_FILE=/data/mock_db.json
+VOLUME ["/data"]
+EXPOSE 8000
+
+CMD ["python", "server.py", "--transport", "streamable-http"]

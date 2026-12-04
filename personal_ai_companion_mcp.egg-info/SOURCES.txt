@@ -1,0 +1,12 @@
+README.md
+pyproject.toml
+companion/__init__.py
+companion/server.py
+companion/service.py
+companion/store.py
+personal_ai_companion_mcp.egg-info/PKG-INFO
+personal_ai_companion_mcp.egg-info/SOURCES.txt
+personal_ai_companion_mcp.egg-info/dependency_links.txt
+personal_ai_companion_mcp.egg-info/requires.txt
+personal_ai_companion_mcp.egg-info/top_level.txt
+tests/test_service.py

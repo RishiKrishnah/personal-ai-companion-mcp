@@ -26,10 +26,10 @@ create table if not exists public.voice_call_sessions (
     check (status in ('ringing','accepted','declined','expired','connecting','active','completed','failed','cancelled')),
   initiation_mode text not null
     check (initiation_mode in ('automatic','notification')),
-  transport text not null default 'webrtc'
-    check (transport = 'webrtc'),
-  ai_provider text not null default 'openai_realtime'
-    check (ai_provider = 'openai_realtime'),
+  transport text not null default 'websocket'
+    check (transport = 'websocket'),
+  ai_provider text not null default 'gemini_live'
+    check (ai_provider = 'gemini_live'),
   title text not null,
   context jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),

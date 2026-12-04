@@ -318,3 +318,151 @@ def scheduled_dispatch_due(x_dispatch_secret: str | None = Header(default=None))
 def push_deliveries(limit: int = 100, admin=Depends(current_admin)):
     limit = max(1, min(limit, 500))
     return {"items": db("GET", "push_deliveries", params={"select": "*", "order": "created_at.desc", "limit": str(limit)})}
+
+
+# ---- In-app VoIP calling (WebRTC; no telephone numbers or PSTN) ----
+
+class VoicePreferencesInput(BaseModel):
+    enabled: bool = False
+    incoming_mode: str = Field(default="both", pattern="^(automatic|notification|both)$")
+    quiet_hours_start: str | None = Field(default=None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")
+    quiet_hours_end: str | None = Field(default=None, pattern="^([01]\\d|2[0-3]):[0-5]\\d$")
+    timezone: str = Field(default="Asia/Kolkata", min_length=1, max_length=80)
+    max_calls_per_day: int = Field(default=5, ge=0, le=30)
+
+
+class VoiceSessionResponse(BaseModel):
+    status: str = Field(pattern="^(accepted|declined)$")
+
+
+def _voice_session_for_user(session_id: str, user_id: str) -> dict[str, Any]:
+    rows = db("GET", "voice_call_sessions", params={
+        "select": "*", "id": f"eq.{session_id}", "user_id": f"eq.{user_id}", "limit": "1"
+    })
+    if not rows:
+        raise HTTPException(404, "Voice call session not found")
+    return rows[0]
+
+
+@app.get("/api/voice/preferences")
+def get_voice_preferences(user=Depends(authenticated_user)):
+    rows = db("GET", "voice_call_preferences", params={
+        "select": "*", "user_id": f"eq.{user['user_id']}", "limit": "1"
+    })
+    return {"item": rows[0] if rows else {
+        "user_id": user["user_id"], "enabled": False, "incoming_mode": "both",
+        "quiet_hours_start": None, "quiet_hours_end": None,
+        "timezone": "Asia/Kolkata", "max_calls_per_day": 5
+    }}
+
+
+@app.put("/api/voice/preferences")
+def put_voice_preferences(body: VoicePreferencesInput, user=Depends(authenticated_user)):
+    payload = {**body.model_dump(), "user_id": user["user_id"],
+               "updated_at": datetime.now(timezone.utc).isoformat()}
+    rows = db("POST", "voice_call_preferences", params={"on_conflict": "user_id"},
+              payload=payload, prefer="resolution=merge-duplicates,return=representation")
+    return {"item": rows[0] if rows else payload}
+
+
+@app.get("/api/voice/sessions")
+def list_voice_sessions(limit: int = 20, user=Depends(authenticated_user)):
+    limit = max(1, min(limit, 50))
+    rows = db("GET", "voice_call_sessions", params={
+        "select": "id,reminder_id,status,initiation_mode,title,created_at,ringing_at,accepted_at,ended_at,end_reason,duration_seconds,summary",
+        "user_id": f"eq.{user['user_id']}", "order": "created_at.desc", "limit": str(limit)
+    })
+    return {"items": rows}
+
+
+@app.post("/api/voice/sessions/{session_id}/respond")
+def respond_to_voice_call(session_id: str, body: VoiceSessionResponse,
+                          user=Depends(authenticated_user)):
+    session = _voice_session_for_user(session_id, user["user_id"])
+    if session["status"] != "ringing":
+        raise HTTPException(409, "This call is no longer ringing")
+    now = datetime.now(timezone.utc).isoformat()
+    updates = {"status": body.status, "end_reason": "user_declined" if body.status == "declined" else None}
+    if body.status == "accepted":
+        updates["accepted_at"] = now
+    else:
+        updates["ended_at"] = now
+    rows = db("PATCH", "voice_call_sessions", params={
+        "id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}", "status": "eq.ringing"
+    }, payload=updates)
+    if not rows:
+        raise HTTPException(409, "Call state changed; refresh and try again")
+    db("POST", "voice_call_events", payload={
+        "session_id": session_id, "user_id": user["user_id"], "event": body.status
+    })
+    return {"item": rows[0]}
+
+
+@app.post("/api/voice/sessions/{session_id}/realtime-credential")
+def create_realtime_credential(session_id: str, user=Depends(authenticated_user)):
+    session = _voice_session_for_user(session_id, user["user_id"])
+    if session["status"] != "accepted":
+        raise HTTPException(409, "Accept the incoming call before connecting audio")
+    api_key = os.getenv("OPENAI_API_KEY", "")
+    if not api_key:
+        raise HTTPException(503, "Voice calling is not configured on the server (OPENAI_API_KEY missing)")
+    model = os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2.1")
+    instructions = (
+        "You are Personal AI Companion, speaking on an in-app reminder call. "
+        "Start by briefly identifying yourself and explaining the reminder. "
+        "Let the user interrupt you naturally. Ask what they want to do. "
+        "Do not claim to complete, postpone, or create anything unless the trusted app server "
+        "confirms the action. If the user asks for an action not available in this call, explain that."
+    )
+    try:
+        response = httpx.post(
+            "https://api.openai.com/v1/realtime/client_secrets",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+                     "OpenAI-Safety-Identifier": user["user_id"][:128]},
+            json={
+                "expires_after": {"anchor": "created_at", "seconds": 600},
+                "session": {
+                    "type": "realtime",
+                    "model": model,
+                    "output_modalities": ["audio"],
+                    "instructions": instructions + f" Reminder: {session['title']}",
+                    "audio": {
+                        "input": {"turn_detection": {"type": "server_vad"},
+                                  "noise_reduction": {"type": "near_field"}},
+                        "output": {"voice": "marin"}
+                    }
+                }
+            },
+            timeout=20
+        )
+        response.raise_for_status()
+        secret = response.json()
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(502, f"Realtime credential request failed ({exc.response.status_code})")
+    except httpx.HTTPError:
+        raise HTTPException(502, "Realtime service is temporarily unavailable")
+    db("PATCH", "voice_call_sessions", params={
+        "id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}"
+    }, payload={"status": "connecting"})
+    db("POST", "voice_call_events", payload={
+        "session_id": session_id, "user_id": user["user_id"], "event": "realtime_credential_issued",
+        "details": {"model": model}
+    })
+    # The short-lived client secret is returned once; the long-lived API key never leaves Render.
+    return {"client_secret": secret.get("value"), "expires_at": secret.get("expires_at"),
+            "session": secret.get("session"), "transport": "webrtc"}
+
+
+@app.post("/api/voice/sessions/{session_id}/end")
+def end_voice_call(session_id: str, user=Depends(authenticated_user)):
+    session = _voice_session_for_user(session_id, user["user_id"])
+    if session["status"] not in {"accepted", "connecting", "active"}:
+        raise HTTPException(409, "This call is not active")
+    now = datetime.now(timezone.utc).isoformat()
+    rows = db("PATCH", "voice_call_sessions", params={
+        "id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}"
+    }, payload={"status": "completed", "ended_at": now, "end_reason": "user_ended"})
+    db("POST", "voice_call_events", payload={
+        "session_id": session_id, "user_id": user["user_id"], "event": "completed"
+    })
+    return {"item": rows[0] if rows else None}

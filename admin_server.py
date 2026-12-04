@@ -573,8 +573,8 @@ def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=
         initiation_mode = "automatic" if mode in {"automatic", "both"} else "notification"
         created = db("POST", "voice_call_sessions", payload={
             "user_id": user_id, "reminder_id": reminder["id"], "status": "ringing",
-            "initiation_mode": initiation_mode, "transport": "webrtc",
-            "ai_provider": "openai_realtime", "title": reminder["title"],
+            "initiation_mode": initiation_mode, "transport": "websocket",
+            "ai_provider": "gemini_live", "title": reminder["title"],
             "context": {"notes": reminder.get("notes", "")}
         })
         if not created:

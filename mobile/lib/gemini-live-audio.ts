@@ -19,16 +19,6 @@ type CallCallbacks = {
 const INPUT_RATE = 16000;
 const OUTPUT_RATE = 24000;
 
-// Five intentionally distinct pitch profiles. Detune is measured in cents
-// (100 cents = one semitone); playbackRate remains independent speech-speed control.
-const VOICE_PITCH_CENTS: Record<string, number> = {
-  Charon: -200,
-  Fenrir: -100,
-  Aoede: 0,
-  Puck: 100,
-  Kore: 200,
-};
-
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 function encodeBase64(bytes: Uint8Array): string {
@@ -132,7 +122,8 @@ export class GeminiLiveConnection {
                   prebuiltVoiceConfig: {
                     voiceName: credential.voice_name
                   }
-                }
+                },
+                languageCode: 'en-US'
               }
             },
             realtimeInputConfig: {
@@ -180,8 +171,7 @@ export class GeminiLiveConnection {
             this.ready = true;
             this.context = new AudioContext();
             this.outputQueue = this.context.createBufferQueueSource({ pitchCorrection: true });
-            // detune changes pitch independently; playbackRate remains the speech-speed control.
-            this.outputQueue.detune.value = VOICE_PITCH_CENTS[credential.voice_name] ?? 0;
+            // Keep native Gemini voice timbre untouched. playbackRate is speed-only. 
             this.outputQueue.playbackRate.value = this.playbackSpeed;
             this.outputQueue.connect(this.context.destination);
             void this.context.resume();

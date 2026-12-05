@@ -674,13 +674,7 @@ def create_gemini_live_credential(session_id: str, voice_name: str = "Aoede", us
         )
 
     model = os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live")
-    allowed_voices = {
-        "Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede",
-        "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba",
-        "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar",
-        "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi",
-        "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat",
-    }
+    allowed_voices = {"Aoede", "Kore", "Puck", "Charon", "Fenrir"}
     if voice_name not in allowed_voices:
         raise HTTPException(400, "Unsupported Gemini Live voice name")
     instructions = (

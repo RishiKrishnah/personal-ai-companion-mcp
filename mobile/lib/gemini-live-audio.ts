@@ -75,7 +75,7 @@ export class GeminiLiveConnection {
   private callbacks: CallCallbacks;
   private ready = false;
   private closed = false;
-  private playbackSpeed = 0.85;
+  private playbackSpeed = 0.8;
   private pitchSemitones = 0;
 
   constructor(callbacks: CallCallbacks) {

@@ -760,6 +760,7 @@ def create_gemini_live_credential(session_id: str, voice_name: str = "Aoede", us
         "ephemeral_token": token_name,
         "expires_at": token_result.get("expireTime", expires),
         "model": model,
+        "voice_name": voice_name,
         "websocket_url": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained",
         "transport": "websocket",
         "input_audio": "audio/pcm;rate=16000",

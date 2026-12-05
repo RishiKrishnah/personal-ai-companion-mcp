@@ -18,6 +18,42 @@ type CallCallbacks = {
 
 const INPUT_RATE = 16000;
 const OUTPUT_RATE = 24000;
+
+// Per-voice timbre profiles. Values are cents (100 cents = one semitone).
+// Keep these subtle so each Gemini voice retains its identity and intelligibility.
+const VOICE_PITCH_CENTS: Record<string, number> = {
+  Aoede: 18,
+  Kore: 72,
+  Puck: 48,
+  Charon: -72,
+  Fenrir: -30,
+  Leda: 60,
+  Zephyr: 84,
+  Orus: -12,
+  Callirrhoe: 24,
+  Autonoe: 36,
+  Enceladus: -84,
+  Iapetus: -42,
+  Umbriel: -60,
+  Algieba: -18,
+  Despina: 54,
+  Erinome: 12,
+  Algenib: -66,
+  Rasalgethi: -24,
+  Laomedeia: 42,
+  Achernar: -48,
+  Alnilam: -6,
+  Schedar: -36,
+  Gacrux: 6,
+  Pulcherrima: 66,
+  Achird: 30,
+  Zubenelgenubi: -54,
+  Vindemiatrix: 78,
+  Sadachbia: -78,
+  Sadaltager: -90,
+  Sulafat: 90,
+};
+
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 function encodeBase64(bytes: Uint8Array): string {
@@ -169,6 +205,8 @@ export class GeminiLiveConnection {
             this.ready = true;
             this.context = new AudioContext();
             this.outputQueue = this.context.createBufferQueueSource({ pitchCorrection: true });
+            // detune changes pitch independently; playbackRate remains the speech-speed control.
+            this.outputQueue.detune.value = VOICE_PITCH_CENTS[credential.voice_name] ?? 0;
             this.outputQueue.playbackRate.value = this.playbackSpeed;
             this.outputQueue.connect(this.context.destination);
             void this.context.resume();

@@ -14,6 +14,7 @@
     "android": {
       "package": "com.personalai.companion",
       "versionCode": 1,
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#101827"
       }

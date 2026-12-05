@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "574084317565",
+    "project_id": "personal-ai-companion-4cf63",
+    "storage_bucket": "personal-ai-companion-4cf63.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:574084317565:android:6a12c242a1259f43828c14",
+        "android_client_info": {
+          "package_name": "com.personalai.companion"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCB-HazO_r0rgKMqoUiYW-3aTDN0c0kGvk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

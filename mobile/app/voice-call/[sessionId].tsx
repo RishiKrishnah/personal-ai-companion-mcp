@@ -27,8 +27,15 @@ export default function VoiceCallScreen() {
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
   const [voiceName, setVoiceName] = useState('Aoede');
-  // Start with five supported, clearly differentiated Gemini Live voices.
-  const voiceOptions = ['Aoede', 'Kore', 'Puck', 'Charon', 'Fenrir'];
+  // Keep the selector focused on five supported Gemini Live voices.
+  // Their native Gemini timbres are distinct; the audio layer adds a separate pitch profile.
+  const voiceOptions = [
+    { name: 'Aoede', style: 'Breezy · natural' },
+    { name: 'Kore', style: 'Firm · clear' },
+    { name: 'Puck', style: 'Upbeat · energetic' },
+    { name: 'Charon', style: 'Informative · measured' },
+    { name: 'Fenrir', style: 'Excitable · lively' }
+  ];
   const onMicrophoneBuffer = useCallback((buffer: { data: ArrayBuffer; sampleRate: number }) => {
     connectionRef.current?.sendMicrophoneBuffer(buffer.data, buffer.sampleRate);
   }, []);
@@ -144,20 +151,23 @@ export default function VoiceCallScreen() {
           <View style={styles.voicePanel}>
             <Text style={styles.speedTitle}>Choose AI voice</Text>
             <Text style={styles.speedValue}>Selected: {voiceName}</Text>
-            <Text style={styles.speedHint}>Tap a voice below to select it. The selected voice will be applied when you connect.</Text>
+            <Text style={styles.speedHint}>
+              {voiceOptions.find((voice) => voice.name === voiceName)?.style || 'Gemini voice'}
+              {' · '}Voice and pitch are applied when you connect.
+            </Text>
             <ScrollView style={styles.voiceList} nestedScrollEnabled>
               <View style={styles.speedPresets}>
                 {voiceOptions.map((voice) => (
                   <Pressable
-                    key={voice}
+                    key={voice.name}
                     accessibilityRole="radio"
-                    accessibilityLabel={voice + ' Gemini voice'}
-                    accessibilityState={{ checked: voiceName === voice, selected: voiceName === voice }}
-                    onPress={() => setVoiceName(voice)}
-                    style={[styles.voicePreset, voiceName === voice && styles.speedPresetActive]}
+                    accessibilityLabel={voice.name + ' Gemini voice, ' + voice.style}
+                    accessibilityState={{ checked: voiceName === voice.name, selected: voiceName === voice.name }}
+                    onPress={() => setVoiceName(voice.name)}
+                    style={[styles.voicePreset, voiceName === voice.name && styles.speedPresetActive]}
                   >
-                    <Text style={[styles.speedPresetText, voiceName === voice && styles.speedPresetTextActive]}>
-                      {voiceName === voice ? '✓  ' : ''}{voice}
+                    <Text style={[styles.speedPresetText, voiceName === voice.name && styles.speedPresetTextActive]}>
+                      {voiceName === voice.name ? '✓  ' : ''}{voice.name} — {voice.style}
                     </Text>
                   </Pressable>
                 ))}

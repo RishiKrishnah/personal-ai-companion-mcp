@@ -60,7 +60,7 @@ export function respondToVoiceCall(sessionId: string, status: 'accepted' | 'decl
   });
 }
 
-export function getGeminiLiveCredential(sessionId: string) {
+export function getGeminiLiveCredential(sessionId: string, voiceName = 'Aoede') {
   return request<{
     ephemeral_token: string;
     expires_at: string;
@@ -69,7 +69,7 @@ export function getGeminiLiveCredential(sessionId: string) {
     transport: 'websocket';
     input_audio: string;
     output_audio: string;
-  }>(`/api/voice/sessions/${encodeURIComponent(sessionId)}/live-credential`, { method: 'POST' });
+  }>(`/api/voice/sessions/${encodeURIComponent(sessionId)}/live-credential?voice_name=${encodeURIComponent(voiceName)}`, { method: 'POST' });
 }
 
 export function endVoiceCall(sessionId: string) {

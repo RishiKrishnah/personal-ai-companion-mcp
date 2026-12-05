@@ -24,7 +24,7 @@ export default function VoiceCallScreen() {
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
   const [playbackSpeed, setPlaybackSpeed] = useState(0.8);
-  const [pitchCents, setPitchCents] = useState(0);
+  const [pitchCents, setPitchCents] = useState(-1000);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
   const [voiceName, setVoiceName] = useState('Aoede');
@@ -71,7 +71,7 @@ export default function VoiceCallScreen() {
   }
 
   function changePitch(cents: number) {
-    const clampedCents = Math.max(-500, Math.min(500, Math.round(cents / 100) * 100));
+    const clampedCents = Math.max(-1500, Math.min(-1000, Math.round(cents / 100) * 100));
     setPitchCents(clampedCents);
     connectionRef.current?.setPitchCents(clampedCents);
   }
@@ -109,6 +109,7 @@ export default function VoiceCallScreen() {
         }
       });
       connection.setPlaybackSpeed(playbackSpeed);
+      connection.setPitchCents(pitchCents);
       connectionRef.current = connection;
       await connection.connect(credential);
     } catch (e) {
@@ -227,27 +228,27 @@ export default function VoiceCallScreen() {
           </View>
           <View style={styles.speedPanel}>
             <Text style={styles.speedTitle}>Live voice pitch</Text>
-            <Text style={styles.speedValue}>{pitchCents === 0 ? 'Original' : `${pitchCents > 0 ? '+' : ''}${pitchCents} cents`}</Text>
-            <Text style={styles.speedHint}>Adjust while the assistant is speaking. 100 cents = 1 semitone.</Text>
+            <Text style={styles.speedValue}>{(pitchCents / 100).toFixed(0)} ST</Text>
+            <Text style={styles.speedHint}>Choose a lower pitch from −15 to −10 semitones. Adjustments apply live.</Text>
             <View style={styles.speedControls}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Lower voice pitch" onPress={() => changePitch(pitchCents - 100)} disabled={pitchCents <= -500} style={[styles.speedAdjustButton, pitchCents <= -500 && styles.speedAdjustButtonDisabled]}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Lower voice pitch" onPress={() => changePitch(pitchCents - 100)} disabled={pitchCents <= -1500} style={[styles.speedAdjustButton, pitchCents <= -1500 && styles.speedAdjustButtonDisabled]}>
                 <Text style={styles.speedAdjustText}>−</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Reset voice pitch" onPress={() => changePitch(0)} style={styles.pitchResetButton}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Reset voice pitch" onPress={() => changePitch(-1000)} style={styles.pitchResetButton}>
                 <Text style={styles.speedPresetTextActive}>Reset</Text>
               </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Raise voice pitch" onPress={() => changePitch(pitchCents + 100)} disabled={pitchCents >= 500} style={[styles.speedAdjustButton, pitchCents >= 500 && styles.speedAdjustButtonDisabled]}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Raise voice pitch" onPress={() => changePitch(pitchCents + 100)} disabled={pitchCents >= -1000} style={[styles.speedAdjustButton, pitchCents >= -1000 && styles.speedAdjustButtonDisabled]}>
                 <Text style={styles.speedAdjustText}>+</Text>
               </Pressable>
             </View>
             <View style={styles.speedPresets}>
-              {[-500, -400, -300, -200, -100, 0, 100, 200, 300, 400, 500].map((cents) => (
-                <Pressable key={cents} accessibilityRole="button" accessibilityLabel={`Set voice pitch to ${cents} cents`} accessibilityState={{ selected: pitchCents === cents }} onPress={() => changePitch(cents)} style={[styles.speedPreset, pitchCents === cents && styles.speedPresetActive]}>
-                  <Text style={[styles.speedPresetText, pitchCents === cents && styles.speedPresetTextActive]}>{cents === 0 ? '0' : `${cents > 0 ? '+' : ''}${cents}`}</Text>
+              {[-1500, -1400, -1300, -1200, -1100, -1000].map((cents) => (
+                <Pressable key={cents} accessibilityRole="button" accessibilityLabel={`Set voice pitch to ${cents / 100} semitones`} accessibilityState={{ selected: pitchCents === cents }} onPress={() => changePitch(cents)} style={[styles.speedPreset, pitchCents === cents && styles.speedPresetActive]}>
+                  <Text style={[styles.speedPresetText, pitchCents === cents && styles.speedPresetTextActive]}>{(cents / 100).toFixed(0)} ST</Text>
                 </Pressable>
               ))}
             </View>
-            <Text style={styles.speedHint}>Range: −5 to +5 semitones. Applies immediately to incoming AI audio.</Text>
+            <Text style={styles.speedHint}>Available range: −15 ST to −10 ST. Applies immediately to incoming AI audio.</Text>
           </View>
           </>
         )}

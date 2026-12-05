@@ -76,10 +76,8 @@ export class GeminiLiveConnection {
   private ready = false;
   private closed = false;
   private playbackSpeed = 0.8;
-  private pitchSemitones = 0;
-  private queuedAudioMs = 0;
+  private pendingTurnBuffers: ReturnType<AudioContext['createBuffer']>[] = [];
   private playbackStarted = false;
-  private readonly initialBufferMs = 500;
 
   constructor(callbacks: CallCallbacks) {
     this.callbacks = callbacks;
@@ -89,15 +87,6 @@ export class GeminiLiveConnection {
     this.playbackSpeed = Math.max(0.3, Math.min(1.1, speed));
     if (this.outputQueue) {
       this.outputQueue.playbackRate.value = this.playbackSpeed;
-    }
-  }
-
-  setPitch(semitones: number): void {
-    this.pitchSemitones = Math.max(-15, Math.min(-10, semitones));
-    if (this.outputQueue) {
-      // detune is expressed in cents: 100 cents = one semitone.
-      // This changes pitch independently from the time-stretch playback rate.
-      this.outputQueue.detune.value = this.pitchSemitones * 100;
     }
   }
 
@@ -112,6 +101,14 @@ export class GeminiLiveConnection {
       this.callbacks.onStatus('connecting', 'Opening secure Gemini Live session…');
       const socket = new WebSocket(url);
       this.socket = socket;
+      let setupTimeout: ReturnType<typeof setTimeout> | undefined;
+      setupTimeout = setTimeout(() => {
+        if (!this.ready) {
+          this.callbacks.onStatus('error', 'Gemini Live setup timed out. Check your internet connection and try again.');
+          try { socket.close(); } catch { /* socket may already be closed */ }
+          reject(new Error('Gemini Live setup timed out after 20 seconds.'));
+        }
+      }, 20000);
       socket.onopen = () => {
         socket.send(JSON.stringify({
           setup: {
@@ -135,11 +132,11 @@ export class GeminiLiveConnection {
         try {
           const message = JSON.parse(String(event.data));
           if (message.setupComplete) {
+            if (setupTimeout) clearTimeout(setupTimeout);
             this.ready = true;
             this.context = new AudioContext();
             this.outputQueue = this.context.createBufferQueueSource({ pitchCorrection: true });
             this.outputQueue.playbackRate.value = this.playbackSpeed;
-            this.outputQueue.detune.value = this.pitchSemitones * 100;
             this.outputQueue.connect(this.context.destination);
             void this.context.resume();
             this.callbacks.onStatus('listening', 'Connected. You can speak now.');
@@ -148,8 +145,9 @@ export class GeminiLiveConnection {
             return;
           }
           if (message.serverContent?.interrupted) {
+            this.pendingTurnBuffers = [];
             this.outputQueue?.clearBuffers();
-            this.callbacks.onStatus('interrupted', 'You interrupted the assistant.');
+            this.callbacks.onStatus('interrupted', 'Gemini reported an interrupted response.');
           }
           const parts = message.serverContent?.modelTurn?.parts || [];
           for (const part of parts) {
@@ -157,7 +155,7 @@ export class GeminiLiveConnection {
             if (data && this.context && this.outputQueue) this.enqueueOutput(data);
             if (part.text) this.callbacks.onText?.(part.text);
           }
-          if (message.serverContent?.turnComplete) this.startBufferedPlayback();
+          if (message.serverContent?.turnComplete) this.flushTurnAudio();
           const transcript = message.outputTranscription?.text;
           if (transcript) this.callbacks.onText?.(transcript);
           if (parts.some((part: any) => Boolean(part.inlineData?.data))) {
@@ -171,12 +169,16 @@ export class GeminiLiveConnection {
         }
       };
       socket.onerror = () => {
+        if (setupTimeout) clearTimeout(setupTimeout);
         const error = new Error('Gemini Live WebSocket connection failed.');
         this.callbacks.onStatus('error', error.message);
         reject(error);
       };
       socket.onclose = (event) => {
+        if (setupTimeout) clearTimeout(setupTimeout);
+        const wasReady = this.ready;
         this.ready = false;
+        if (!wasReady && !this.closed) reject(new Error(event.reason || 'Gemini Live closed before setup completed.'));
         if (!this.closed) {
           const reason = event.reason || 'Gemini Live connection closed.';
           this.callbacks.onStatus('ended', reason);
@@ -210,24 +212,26 @@ export class GeminiLiveConnection {
     const buffer = this.context.createBuffer(1, sampleCount, OUTPUT_RATE);
     const channel = buffer.getChannelData(0);
     for (let i = 0; i < sampleCount; i += 1) channel[i] = pcm[i] / 32768;
-    this.outputQueue.enqueueBuffer(buffer);
-    this.queuedAudioMs += (sampleCount / OUTPUT_RATE) * 1000;
-    if (!this.playbackStarted && this.queuedAudioMs >= this.initialBufferMs) {
-      this.startBufferedPlayback();
-    }
+    this.pendingTurnBuffers.push(buffer);
   }
 
-  private startBufferedPlayback(): void {
-    if (this.playbackStarted || !this.context || !this.outputQueue || this.queuedAudioMs <= 0) return;
-    this.playbackStarted = true;
-    this.outputQueue.start(this.context.currentTime + 0.05);
+  private flushTurnAudio(): void {
+    if (!this.outputQueue || !this.context || this.pendingTurnBuffers.length === 0) return;
+    for (const buffer of this.pendingTurnBuffers) this.outputQueue.enqueueBuffer(buffer);
+    this.pendingTurnBuffers = [];
+    if (!this.playbackStarted) {
+      this.playbackStarted = true;
+      // Pitch correction adds processing latency; schedule slightly ahead.
+      const latency = this.outputQueue.getLatency?.() ?? 0;
+      this.outputQueue.start(Math.max(0, this.context.currentTime - latency));
+    }
   }
 
   async close(): Promise<void> {
     this.closed = true;
     this.ready = false;
     this.playbackStarted = false;
-    this.queuedAudioMs = 0;
+    this.pendingTurnBuffers = [];
     try { this.socket?.close(1000, 'Call ended by user'); } catch { /* already closed */ }
     this.socket = null;
     try { this.outputQueue?.stop(); } catch { /* already stopped */ }

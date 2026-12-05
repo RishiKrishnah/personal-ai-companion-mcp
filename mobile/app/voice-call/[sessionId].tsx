@@ -24,6 +24,7 @@ export default function VoiceCallScreen() {
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
   const [playbackSpeed, setPlaybackSpeed] = useState(0.8);
+  const [pitchCents, setPitchCents] = useState(0);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
   const [voiceName, setVoiceName] = useState('Aoede');
@@ -67,6 +68,12 @@ export default function VoiceCallScreen() {
     const clampedSpeed = Math.max(0.3, Math.min(1.1, Math.round(speed * 10) / 10));
     setPlaybackSpeed(clampedSpeed);
     connectionRef.current?.setPlaybackSpeed(clampedSpeed);
+  }
+
+  function changePitch(cents: number) {
+    const clampedCents = Math.max(-500, Math.min(500, Math.round(cents / 100) * 100));
+    setPitchCents(clampedCents);
+    connectionRef.current?.setPitchCents(clampedCents);
   }
 
   async function connectAudio() {
@@ -176,6 +183,7 @@ export default function VoiceCallScreen() {
           </View>
         )}
         {connected && (
+          <>
           <View style={styles.speedPanel}>
             <Text style={styles.speedTitle}>AI speech speed</Text>
             <Text style={styles.speedValue}>{playbackSpeed.toFixed(1)}×</Text>
@@ -215,8 +223,33 @@ export default function VoiceCallScreen() {
                 </Pressable>
               ))}
             </View>
-            <Text style={styles.speedHint}>Changes playback tempo while preserving voice pitch.</Text>
+            <Text style={styles.speedHint}>Changes playback tempo while preserving your selected pitch.</Text>
           </View>
+          <View style={styles.speedPanel}>
+            <Text style={styles.speedTitle}>Live voice pitch</Text>
+            <Text style={styles.speedValue}>{pitchCents === 0 ? 'Original' : `${pitchCents > 0 ? '+' : ''}${pitchCents} cents`}</Text>
+            <Text style={styles.speedHint}>Adjust while the assistant is speaking. 100 cents = 1 semitone.</Text>
+            <View style={styles.speedControls}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Lower voice pitch" onPress={() => changePitch(pitchCents - 100)} disabled={pitchCents <= -500} style={[styles.speedAdjustButton, pitchCents <= -500 && styles.speedAdjustButtonDisabled]}>
+                <Text style={styles.speedAdjustText}>−</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Reset voice pitch" onPress={() => changePitch(0)} style={styles.pitchResetButton}>
+                <Text style={styles.speedPresetTextActive}>Reset</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Raise voice pitch" onPress={() => changePitch(pitchCents + 100)} disabled={pitchCents >= 500} style={[styles.speedAdjustButton, pitchCents >= 500 && styles.speedAdjustButtonDisabled]}>
+                <Text style={styles.speedAdjustText}>+</Text>
+              </Pressable>
+            </View>
+            <View style={styles.speedPresets}>
+              {[-500, -400, -300, -200, -100, 0, 100, 200, 300, 400, 500].map((cents) => (
+                <Pressable key={cents} accessibilityRole="button" accessibilityLabel={`Set voice pitch to ${cents} cents`} accessibilityState={{ selected: pitchCents === cents }} onPress={() => changePitch(cents)} style={[styles.speedPreset, pitchCents === cents && styles.speedPresetActive]}>
+                  <Text style={[styles.speedPresetText, pitchCents === cents && styles.speedPresetTextActive]}>{cents === 0 ? '0' : `${cents > 0 ? '+' : ''}${cents}`}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.speedHint}>Range: −5 to +5 semitones. Applies immediately to incoming AI audio.</Text>
+          </View>
+          </>
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}
         {!connected && !isExpoGo && (
@@ -252,6 +285,7 @@ const styles = StyleSheet.create({
   speedAdjustButton: { backgroundColor: '#2d68cf', width: 42, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   speedAdjustButtonDisabled: { opacity: 0.4 },
   speedAdjustText: { color: '#fff', fontSize: 22, fontWeight: '700', lineHeight: 26 },
+  pitchResetButton: { backgroundColor: '#43536b', minWidth: 64, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   speedPresets: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
   speedPreset: { backgroundColor: '#263c55', paddingVertical: 7, paddingHorizontal: 9, borderRadius: 8 },
   speedPresetActive: { backgroundColor: '#2d68cf' },

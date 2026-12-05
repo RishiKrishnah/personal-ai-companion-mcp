@@ -23,6 +23,7 @@ export default function VoiceCallScreen() {
   const [status, setStatus] = useState('Preparing your call…');
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
+  const [playbackSpeed, setPlaybackSpeed] = useState(0.85);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
 
@@ -52,6 +53,12 @@ export default function VoiceCallScreen() {
       connectionRef.current = null;
     };
   }, [sessionId]);
+
+  function changePlaybackSpeed(speed: number) {
+    const clampedSpeed = Math.max(0.65, Math.min(1.25, speed));
+    setPlaybackSpeed(clampedSpeed);
+    connectionRef.current?.setPlaybackSpeed(clampedSpeed);
+  }
 
   async function connectAudio() {
     const { GeminiLiveConnection } = await import('../../lib/gemini-live-audio');
@@ -85,6 +92,7 @@ export default function VoiceCallScreen() {
           }
         }
       });
+      connection.setPlaybackSpeed(playbackSpeed);
       connectionRef.current = connection;
       await connection.connect(credential);
     } catch (e) {
@@ -130,6 +138,49 @@ export default function VoiceCallScreen() {
             {!!transcript && <Text style={styles.transcript}>{transcript}</Text>}
           </View>
         )}
+        {connected && (
+          <View style={styles.speedPanel}>
+            <Text style={styles.speedTitle}>AI speech speed</Text>
+            <Text style={styles.speedValue}>{playbackSpeed.toFixed(2)}×</Text>
+            <View style={styles.speedControls}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Decrease speech speed"
+                onPress={() => changePlaybackSpeed(playbackSpeed - 0.05)}
+                disabled={playbackSpeed <= 0.65}
+                style={[styles.speedAdjustButton, playbackSpeed <= 0.65 && styles.speedAdjustButtonDisabled]}
+              >
+                <Text style={styles.speedAdjustText}>−</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Increase speech speed"
+                onPress={() => changePlaybackSpeed(playbackSpeed + 0.05)}
+                disabled={playbackSpeed >= 1.25}
+                style={[styles.speedAdjustButton, playbackSpeed >= 1.25 && styles.speedAdjustButtonDisabled]}
+              >
+                <Text style={styles.speedAdjustText}>+</Text>
+              </Pressable>
+            </View>
+            <View style={styles.speedPresets}>
+              {[0.65, 0.75, 0.85, 1.0, 1.15, 1.25].map((speed) => (
+                <Pressable
+                  key={speed}
+                  accessibilityRole="button"
+                  accessibilityLabel={"Set speech speed to " + speed + " times"}
+                  accessibilityState={{ selected: playbackSpeed === speed }}
+                  onPress={() => changePlaybackSpeed(speed)}
+                  style={[styles.speedPreset, playbackSpeed === speed && styles.speedPresetActive]}
+                >
+                  <Text style={[styles.speedPresetText, playbackSpeed === speed && styles.speedPresetTextActive]}>
+                    {speed}×
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.speedHint}>Adjusts the next audio chunks; pitch may change slightly.</Text>
+          </View>
+        )}
         {!!error && <Text style={styles.error}>{error}</Text>}
         {!connected && !isExpoGo && (
           <Pressable disabled={loading || connecting || !call} onPress={connectAudio} style={[styles.connectButton, (loading || connecting || !call) && { opacity: 0.55 }]}>
@@ -157,6 +208,19 @@ const styles = StyleSheet.create({
   noticeTitle: { color: '#fff', fontWeight: '700', fontSize: 15, marginBottom: 8 },
   noticeText: { color: '#c0cce0', fontSize: 13, lineHeight: 20 },
   transcript: { color: '#9db7ff', fontSize: 12, lineHeight: 18, marginTop: 12 },
+  speedPanel: { backgroundColor: '#1b2a40', borderRadius: 16, padding: 14, marginTop: 14, width: '100%', alignItems: 'center' },
+  speedTitle: { color: '#fff', fontWeight: '700', fontSize: 14 },
+  speedValue: { color: '#9db7ff', fontSize: 25, fontWeight: '800', marginVertical: 5 },
+  speedControls: { flexDirection: 'row', gap: 16, marginBottom: 10 },
+  speedAdjustButton: { backgroundColor: '#2d68cf', width: 42, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  speedAdjustButtonDisabled: { opacity: 0.4 },
+  speedAdjustText: { color: '#fff', fontSize: 22, fontWeight: '700', lineHeight: 26 },
+  speedPresets: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6 },
+  speedPreset: { backgroundColor: '#263c55', paddingVertical: 7, paddingHorizontal: 9, borderRadius: 8 },
+  speedPresetActive: { backgroundColor: '#2d68cf' },
+  speedPresetText: { color: '#c0cce0', fontSize: 11, fontWeight: '600' },
+  speedPresetTextActive: { color: '#fff' },
+  speedHint: { color: '#91a3bd', fontSize: 10, textAlign: 'center', marginTop: 8 },
   error: { color: '#ff9d9d', marginTop: 18, textAlign: 'center' },
   connectButton: { backgroundColor: '#2d68cf', borderRadius: 28, paddingVertical: 15, paddingHorizontal: 42, marginTop: 30 },
   connectText: { color: '#fff', fontWeight: '800', fontSize: 15 },

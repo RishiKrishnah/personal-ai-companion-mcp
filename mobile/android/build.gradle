@@ -28,10 +28,12 @@ apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
 
 if (System.getProperty("os.name").toLowerCase().contains("win")) {
+  def shortCxxRoot = new File(System.getenv("LOCALAPPDATA") ?: System.getProperty("java.io.tmpdir"), "paic-cxx")
   subprojects { subproject ->
     subproject.plugins.withId("com.android.library") {
-      subproject.extensions.configure(LibraryExtension) { androidExt ->
-        androidExt.defaultConfig.externalNativeBuild.cmake.arguments("-DCMAKE_OBJECT_PATH_MAX=80")
+      subproject.extensions.configure(LibraryExtension) { LibraryExtension androidExt ->
+        androidExt.defaultConfig.externalNativeBuild.cmake.arguments("-DCMAKE_OBJECT_PATH_MAX=250")
+        androidExt.externalNativeBuild.cmake.buildStagingDirectory = new File(shortCxxRoot, subproject.name)
       }
     }
   }

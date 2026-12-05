@@ -688,24 +688,22 @@ def create_gemini_live_credential(session_id: str, user=Depends(authenticated_us
     expires = (now + timedelta(minutes=5)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
     token_payload = {
-        "authToken": {
-            "uses": 1,
-            "expireTime": expires,
-            "liveConnectConstraints": {
-                "model": f"models/{model}",
-                "config": {
-                    "responseModalities": ["AUDIO"],
-                    "systemInstruction": {"parts": [{"text": instructions}]},
-                    "speechConfig": {
-                        "voiceConfig": {
-                            "prebuiltVoiceConfig": {
-                                "voiceName": os.getenv("GEMINI_LIVE_VOICE", "Aoede")
-                            }
+        "uses": 1,
+        "expireTime": expires,
+        "bidiGenerateContentSetup": {
+            "model": f"models/{model}",
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {
+                    "voiceConfig": {
+                        "prebuiltVoiceConfig": {
+                            "voiceName": os.getenv("GEMINI_LIVE_VOICE", "Aoede")
                         }
-                    },
+                    }
                 },
             },
-        }
+            "systemInstruction": {"parts": [{"text": instructions}]},
+        },
     }
 
     try:

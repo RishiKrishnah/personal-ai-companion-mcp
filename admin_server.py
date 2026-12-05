@@ -4,6 +4,7 @@ Run as a separate Render web service from the MCP server:
   uvicorn admin_server:app --host 0.0.0.0 --port $PORT
 Only UUIDs listed in COMPANION_ADMIN_USER_IDS may use /api/admin/*.
 """
+
 from __future__ import annotations
 
 import json
@@ -27,7 +28,11 @@ SUPABASE_ISSUER = os.getenv("COMPANION_SUPABASE_ISSUER", f"{SUPABASE_URL}/auth/v
 SUPABASE_PUBLISHABLE_KEY = os.getenv("COMPANION_SUPABASE_PUBLISHABLE_KEY", "")
 ADMIN_IDS = {v.strip() for v in os.getenv("COMPANION_ADMIN_USER_IDS", "").split(",") if v.strip()}
 EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
-_jwks = PyJWKClient(f"{SUPABASE_ISSUER}/.well-known/jwks.json", cache_keys=True, lifespan=300) if SUPABASE_ISSUER else None
+_jwks = (
+    PyJWKClient(f"{SUPABASE_ISSUER}/.well-known/jwks.json", cache_keys=True, lifespan=300)
+    if SUPABASE_ISSUER
+    else None
+)
 
 app = FastAPI(title="Personal AI Companion Admin API", version="1.0.0")
 WEB_DIR = Path(__file__).parent / "admin"
@@ -36,7 +41,9 @@ app.mount("/assets", StaticFiles(directory=WEB_DIR / "assets", check_dir=False),
 
 def require_config() -> None:
     if not SUPABASE_URL or not SUPABASE_SERVICE_KEY or not _jwks:
-        raise HTTPException(503, "Admin API is not configured. Set Supabase server credentials and issuer.")
+        raise HTTPException(
+            503, "Admin API is not configured. Set Supabase server credentials and issuer."
+        )
 
 
 async def authenticated_user(authorization: str | None = Header(default=None)) -> dict[str, str]:
@@ -46,9 +53,15 @@ async def authenticated_user(authorization: str | None = Header(default=None)) -
     token = authorization[7:]
     try:
         key = _jwks.get_signing_key_from_jwt(token).key
-        claims = jwt.decode(token, key, algorithms=["ES256", "RS256"], audience="authenticated",
-                            issuer=SUPABASE_ISSUER, leeway=30,
-                            options={"require": ["exp", "iat", "sub", "iss", "aud"]})
+        claims = jwt.decode(
+            token,
+            key,
+            algorithms=["ES256", "RS256"],
+            audience="authenticated",
+            issuer=SUPABASE_ISSUER,
+            leeway=30,
+            options={"require": ["exp", "iat", "sub", "iss", "aud"]},
+        )
         user_id = str(UUID(claims["sub"]))
     except Exception:
         raise HTTPException(401, "Invalid or expired Supabase session")
@@ -70,21 +83,47 @@ class DeviceRegistration(BaseModel):
 
 @app.post("/api/device/register")
 def register_device(body: DeviceRegistration, user=Depends(authenticated_user)):
-    payload = {**body.model_dump(), "user_id": user["user_id"], "active": True,
-               "last_seen_at": datetime.now(timezone.utc).isoformat()}
-    rows = db("POST", "companion_devices", params={"on_conflict": "user_id,expo_push_token"},
-              payload=payload, prefer="resolution=merge-duplicates,return=representation")
+    payload = {
+        **body.model_dump(),
+        "user_id": user["user_id"],
+        "active": True,
+        "last_seen_at": datetime.now(timezone.utc).isoformat(),
+    }
+    rows = db(
+        "POST",
+        "companion_devices",
+        params={"on_conflict": "user_id,expo_push_token"},
+        payload=payload,
+        prefer="resolution=merge-duplicates,return=representation",
+    )
     return {"item": rows[0] if rows else None}
 
 
-def db(method: str, table: str, *, params: dict[str, str] | None = None,
-       payload: Any = None, prefer: str = "return=representation") -> list[dict[str, Any]]:
+def db(
+    method: str,
+    table: str,
+    *,
+    params: dict[str, str] | None = None,
+    payload: Any = None,
+    prefer: str = "return=representation",
+) -> list[dict[str, Any]]:
     require_config()
-    headers = {"apikey": SUPABASE_SERVICE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
-               "Content-Type": "application/json", "Accept": "application/json", "Prefer": prefer}
+    headers = {
+        "apikey": SUPABASE_SERVICE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "Prefer": prefer,
+    }
     try:
-        r = httpx.request(method, f"{SUPABASE_URL}/rest/v1/{table}", headers=headers,
-                          params=params, json=payload, timeout=20)
+        r = httpx.request(
+            method,
+            f"{SUPABASE_URL}/rest/v1/{table}",
+            headers=headers,
+            params=params,
+            json=payload,
+            timeout=20,
+        )
         r.raise_for_status()
         return r.json() if r.content else []
     except httpx.HTTPStatusError as exc:
@@ -93,10 +132,24 @@ def db(method: str, table: str, *, params: dict[str, str] | None = None,
         raise HTTPException(502, "Database service is temporarily unavailable")
 
 
-def audit(admin_id: str, action: str, entity_type: str, entity_id: str | None = None,
-          details: dict[str, Any] | None = None) -> None:
-    db("POST", "activity_logs", payload={"actor_user_id": admin_id, "action": action,
-       "entity_type": entity_type, "entity_id": entity_id, "details": details or {}})
+def audit(
+    admin_id: str,
+    action: str,
+    entity_type: str,
+    entity_id: str | None = None,
+    details: dict[str, Any] | None = None,
+) -> None:
+    db(
+        "POST",
+        "activity_logs",
+        payload={
+            "actor_user_id": admin_id,
+            "action": action,
+            "entity_type": entity_type,
+            "entity_id": entity_id,
+            "details": details or {},
+        },
+    )
 
 
 class ReminderInput(BaseModel):
@@ -134,14 +187,20 @@ class DispatchInput(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "personal-ai-companion-admin", "configured": bool(SUPABASE_URL and SUPABASE_SERVICE_KEY and ADMIN_IDS)}
+    return {
+        "status": "ok",
+        "service": "personal-ai-companion-admin",
+        "configured": bool(SUPABASE_URL and SUPABASE_SERVICE_KEY and ADMIN_IDS),
+    }
 
 
 @app.get("/config.js")
 def frontend_config():
     # Publishable key only; never expose the service-role key.
     payload = {"supabaseUrl": SUPABASE_URL, "supabasePublishableKey": SUPABASE_PUBLISHABLE_KEY}
-    return Response("window.PAC_CONFIG = " + json.dumps(payload) + ";", media_type="application/javascript")
+    return Response(
+        "window.PAC_CONFIG = " + json.dumps(payload) + ";", media_type="application/javascript"
+    )
 
 
 @app.get("/")
@@ -151,30 +210,60 @@ def dashboard():
 
 @app.get("/api/admin/overview")
 def overview(admin=Depends(current_admin)):
-    reminders = db("GET", "reminders", params={"select": "id,status,due_at", "order": "created_at.desc", "limit": "500"})
-    calls = db("GET", "call_requests", params={"select": "id,status,mode,created_at", "order": "created_at.desc", "limit": "200"})
-    devices = db("GET", "companion_devices", params={"select": "id,platform,last_seen_at,notifications_enabled"})
-    deliveries = db("GET", "push_deliveries", params={"select": "id,status,created_at", "order": "created_at.desc", "limit": "200"})
-    return {"reminders_total": len(reminders), "reminders_pending": sum(x["status"] == "pending" for x in reminders),
-            "calls_total": len(calls), "devices_total": len(devices),
-            "push_sent": sum(x["status"] == "sent" for x in deliveries),
-            "push_failed": sum(x["status"] == "failed" for x in deliveries)}
+    reminders = db(
+        "GET",
+        "reminders",
+        params={"select": "id,status,due_at", "order": "created_at.desc", "limit": "500"},
+    )
+    calls = db(
+        "GET",
+        "call_requests",
+        params={"select": "id,status,mode,created_at", "order": "created_at.desc", "limit": "200"},
+    )
+    devices = db(
+        "GET",
+        "companion_devices",
+        params={"select": "id,platform,last_seen_at,notifications_enabled"},
+    )
+    deliveries = db(
+        "GET",
+        "push_deliveries",
+        params={"select": "id,status,created_at", "order": "created_at.desc", "limit": "200"},
+    )
+    return {
+        "reminders_total": len(reminders),
+        "reminders_pending": sum(x["status"] == "pending" for x in reminders),
+        "calls_total": len(calls),
+        "devices_total": len(devices),
+        "push_sent": sum(x["status"] == "sent" for x in deliveries),
+        "push_failed": sum(x["status"] == "failed" for x in deliveries),
+    }
 
 
 @app.get("/api/admin/reminders")
 def reminders(status: str = "all", user_id: str | None = None, admin=Depends(current_admin)):
     params = {"select": "*", "order": "due_at.asc", "limit": "500"}
-    if status != "all": params["status"] = f"eq.{status}"
-    if user_id: params["user_id"] = f"eq.{user_id}"
+    if status != "all":
+        params["status"] = f"eq.{status}"
+    if user_id:
+        params["user_id"] = f"eq.{user_id}"
     return {"items": db("GET", "reminders", params=params)}
 
 
 @app.post("/api/admin/reminders")
 def create_reminder(body: ReminderInput, admin=Depends(current_admin)):
-    if body.status not in {"pending", "completed", "cancelled"}: raise HTTPException(422, "Invalid reminder status")
+    if body.status not in {"pending", "completed", "cancelled"}:
+        raise HTTPException(422, "Invalid reminder status")
     record = body.model_dump(mode="json")
     rows = db("POST", "reminders", payload=record)
-    if rows: audit(admin["user_id"], "reminder.created", "reminder", rows[0]["id"], {"user_id": body.user_id})
+    if rows:
+        audit(
+            admin["user_id"],
+            "reminder.created",
+            "reminder",
+            rows[0]["id"],
+            {"user_id": body.user_id},
+        )
     return {"item": rows[0] if rows else None}
 
 
@@ -183,54 +272,106 @@ def update_reminder(reminder_id: str, body: ReminderPatch, admin=Depends(current
     updates = body.model_dump(exclude_unset=True, mode="json")
     if "status" in updates and updates["status"] not in {"pending", "completed", "cancelled"}:
         raise HTTPException(422, "Invalid reminder status")
-    if updates.get("status") == "completed": updates["completed_at"] = datetime.now(timezone.utc).isoformat()
+    if updates.get("status") == "completed":
+        updates["completed_at"] = datetime.now(timezone.utc).isoformat()
     rows = db("PATCH", "reminders", params={"id": f"eq.{reminder_id}"}, payload=updates)
-    if not rows: raise HTTPException(404, "Reminder not found")
+    if not rows:
+        raise HTTPException(404, "Reminder not found")
     audit(admin["user_id"], "reminder.updated", "reminder", reminder_id, updates)
     return {"item": rows[0]}
 
 
 @app.get("/api/admin/settings")
 def get_settings(user_id: str, admin=Depends(current_admin)):
-    rows = db("GET", "notification_settings", params={"select": "*", "user_id": f"eq.{user_id}", "limit": "1"})
-    return {"item": rows[0] if rows else {"user_id": user_id, "enabled": True, "lead_minutes": 15,
-            "repeat_minutes": 5, "repeat_until_minutes": 60, "sound_enabled": True, "vibration_enabled": True}}
+    rows = db(
+        "GET",
+        "notification_settings",
+        params={"select": "*", "user_id": f"eq.{user_id}", "limit": "1"},
+    )
+    return {
+        "item": rows[0]
+        if rows
+        else {
+            "user_id": user_id,
+            "enabled": True,
+            "lead_minutes": 15,
+            "repeat_minutes": 5,
+            "repeat_until_minutes": 60,
+            "sound_enabled": True,
+            "vibration_enabled": True,
+        }
+    }
 
 
 @app.put("/api/admin/settings")
 def put_settings(body: SettingsInput, admin=Depends(current_admin)):
     payload = body.model_dump()
-    rows = db("POST", "notification_settings", params={"on_conflict": "user_id"},
-              payload=payload, prefer="resolution=merge-duplicates,return=representation")
-    audit(admin["user_id"], "notification_settings.updated", "notification_settings", body.user_id,
-          {k: v for k, v in payload.items() if k != "user_id"})
+    rows = db(
+        "POST",
+        "notification_settings",
+        params={"on_conflict": "user_id"},
+        payload=payload,
+        prefer="resolution=merge-duplicates,return=representation",
+    )
+    audit(
+        admin["user_id"],
+        "notification_settings.updated",
+        "notification_settings",
+        body.user_id,
+        {k: v for k, v in payload.items() if k != "user_id"},
+    )
     return {"item": rows[0] if rows else payload}
 
 
 @app.get("/api/admin/calls")
 def calls(admin=Depends(current_admin)):
-    return {"items": db("GET", "call_requests", params={"select": "*", "order": "created_at.desc", "limit": "500"})}
+    return {
+        "items": db(
+            "GET",
+            "call_requests",
+            params={"select": "*", "order": "created_at.desc", "limit": "500"},
+        )
+    }
 
 
 @app.patch("/api/admin/calls/{call_id}")
 def update_call(call_id: str, body: CallPatch, admin=Depends(current_admin)):
     allowed = {"queued_mock", "reviewed", "cancelled", "completed_mock", "failed"}
-    if body.status not in allowed: raise HTTPException(422, "Unsupported call request status")
-    rows = db("PATCH", "call_requests", params={"id": f"eq.{call_id}"}, payload={"status": body.status})
-    if not rows: raise HTTPException(404, "Call request not found")
-    audit(admin["user_id"], "call_request.status_changed", "call_request", call_id, {"status": body.status})
+    if body.status not in allowed:
+        raise HTTPException(422, "Unsupported call request status")
+    rows = db(
+        "PATCH", "call_requests", params={"id": f"eq.{call_id}"}, payload={"status": body.status}
+    )
+    if not rows:
+        raise HTTPException(404, "Call request not found")
+    audit(
+        admin["user_id"],
+        "call_request.status_changed",
+        "call_request",
+        call_id,
+        {"status": body.status},
+    )
     return {"item": rows[0], "note": "Call requests remain mock records; no phone call is placed."}
 
 
 @app.get("/api/admin/devices")
 def devices(admin=Depends(current_admin)):
-    return {"items": db("GET", "companion_devices", params={"select": "*", "order": "last_seen_at.desc", "limit": "500"})}
+    return {
+        "items": db(
+            "GET",
+            "companion_devices",
+            params={"select": "*", "order": "last_seen_at.desc", "limit": "500"},
+        )
+    }
 
 
 @app.patch("/api/admin/devices/{device_id}")
 def update_device(device_id: str, enabled: bool, admin=Depends(current_admin)):
-    rows = db("PATCH", "companion_devices", params={"id": f"eq.{device_id}"}, payload={"active": enabled})
-    if not rows: raise HTTPException(404, "Device not found")
+    rows = db(
+        "PATCH", "companion_devices", params={"id": f"eq.{device_id}"}, payload={"active": enabled}
+    )
+    if not rows:
+        raise HTTPException(404, "Device not found")
     audit(admin["user_id"], "device.active_changed", "device", device_id, {"active": enabled})
     return {"item": rows[0]}
 
@@ -238,51 +379,113 @@ def update_device(device_id: str, enabled: bool, admin=Depends(current_admin)):
 @app.get("/api/admin/activity")
 def activity(limit: int = 100, admin=Depends(current_admin)):
     limit = max(1, min(limit, 500))
-    return {"items": db("GET", "activity_logs", params={"select": "*", "order": "created_at.desc", "limit": str(limit)})}
+    return {
+        "items": db(
+            "GET",
+            "activity_logs",
+            params={"select": "*", "order": "created_at.desc", "limit": str(limit)},
+        )
+    }
 
 
 def send_expo_message(token: str, title: str, body: str, data: dict[str, Any]) -> dict[str, Any]:
     try:
-        r = httpx.post(EXPO_PUSH_URL, json={"to": token, "title": title, "body": body, "data": data,
-                         "sound": "default", "priority": "high"}, timeout=20)
+        r = httpx.post(
+            EXPO_PUSH_URL,
+            json={
+                "to": token,
+                "title": title,
+                "body": body,
+                "data": data,
+                "sound": "default",
+                "priority": "high",
+            },
+            timeout=20,
+        )
         r.raise_for_status()
         result = r.json().get("data", {})
-        if result.get("status") == "ok": return {"status": "sent", "ticket": result}
-        return {"status": "failed", "error": result.get("message", "Expo rejected the notification")}
+        if result.get("status") == "ok":
+            return {"status": "sent", "ticket": result}
+        return {
+            "status": "failed",
+            "error": result.get("message", "Expo rejected the notification"),
+        }
     except Exception as exc:
         return {"status": "failed", "error": str(exc)[:500]}
 
 
 @app.post("/api/admin/dispatch")
 def dispatch(body: DispatchInput, admin=Depends(current_admin)):
-    rows = db("GET", "reminders", params={"select": "*", "id": f"eq.{body.reminder_id}", "limit": "1"})
-    if not rows: raise HTTPException(404, "Reminder not found")
+    rows = db(
+        "GET", "reminders", params={"select": "*", "id": f"eq.{body.reminder_id}", "limit": "1"}
+    )
+    if not rows:
+        raise HTTPException(404, "Reminder not found")
     reminder = rows[0]
-    if reminder.get("status") != "pending": raise HTTPException(409, "Only pending reminders can be dispatched")
-    settings_rows = db("GET", "notification_settings", params={"select": "*", "user_id": f"eq.{reminder['user_id']}", "limit": "1"})
+    if reminder.get("status") != "pending":
+        raise HTTPException(409, "Only pending reminders can be dispatched")
+    settings_rows = db(
+        "GET",
+        "notification_settings",
+        params={"select": "*", "user_id": f"eq.{reminder['user_id']}", "limit": "1"},
+    )
     settings = settings_rows[0] if settings_rows else {"enabled": True}
-    if not settings.get("enabled", True): raise HTTPException(409, "Notifications are disabled for this user")
-    devices = db("GET", "companion_devices", params={"select": "*", "user_id": f"eq.{reminder['user_id']}", "active": "eq.true", "notifications_enabled": "eq.true"})
+    if not settings.get("enabled", True):
+        raise HTTPException(409, "Notifications are disabled for this user")
+    devices = db(
+        "GET",
+        "companion_devices",
+        params={
+            "select": "*",
+            "user_id": f"eq.{reminder['user_id']}",
+            "active": "eq.true",
+            "notifications_enabled": "eq.true",
+        },
+    )
     outcomes = []
     for device in devices:
         token = device.get("expo_push_token")
-        if not token: continue
-        result = send_expo_message(token, "Reminder alert", reminder["title"],
-                                   {"type": "reminder", "reminder_id": reminder["id"]})
-        record = {"user_id": reminder["user_id"], "device_id": device["id"], "reminder_id": reminder["id"],
-                  "status": result["status"], "provider": "expo", "provider_response": result}
+        if not token:
+            continue
+        result = send_expo_message(
+            token,
+            "Reminder alert",
+            reminder["title"],
+            {"type": "reminder", "reminder_id": reminder["id"]},
+        )
+        record = {
+            "user_id": reminder["user_id"],
+            "device_id": device["id"],
+            "reminder_id": reminder["id"],
+            "status": result["status"],
+            "provider": "expo",
+            "provider_response": result,
+        }
         db("POST", "push_deliveries", payload=record)
         outcomes.append(result)
-    audit(admin["user_id"], "push.dispatched", "reminder", reminder["id"], {"devices": len(outcomes)})
-    return {"attempted": len(outcomes), "results": outcomes,
-            "note": "Push dispatch uses registered Expo tokens. A successful Expo ticket is not proof the device displayed the notification."}
+    audit(
+        admin["user_id"], "push.dispatched", "reminder", reminder["id"], {"devices": len(outcomes)}
+    )
+    return {
+        "attempted": len(outcomes),
+        "results": outcomes,
+        "note": "Push dispatch uses registered Expo tokens. A successful Expo ticket is not proof the device displayed the notification.",
+    }
 
 
 @app.post("/api/admin/dispatch/due")
 def dispatch_due(admin=Depends(current_admin)):
     now = datetime.now(timezone.utc).isoformat()
-    rows = db("GET", "reminders", params={"select": "id,user_id,title,due_at,status", "status": "eq.pending",
-              "due_at": f"lte.{now}", "limit": "100"})
+    rows = db(
+        "GET",
+        "reminders",
+        params={
+            "select": "id,user_id,title,due_at,status",
+            "status": "eq.pending",
+            "due_at": f"lte.{now}",
+            "limit": "100",
+        },
+    )
     results = []
     for reminder in rows:
         try:
@@ -290,7 +493,9 @@ def dispatch_due(admin=Depends(current_admin)):
             results.append({"reminder_id": reminder["id"], **result})
         except HTTPException as exc:
             results.append({"reminder_id": reminder["id"], "error": exc.detail})
-    audit(admin["user_id"], "push.due_batch_dispatched", "push", details={"processed": len(results)})
+    audit(
+        admin["user_id"], "push.due_batch_dispatched", "push", details={"processed": len(results)}
+    )
     return {"processed": len(results), "results": results}
 
 
@@ -298,11 +503,23 @@ def dispatch_due(admin=Depends(current_admin)):
 def scheduled_dispatch_due(x_dispatch_secret: str | None = Header(default=None)):
     # Render Cron can call this endpoint without storing a short-lived user JWT.
     expected = os.getenv("COMPANION_DISPATCH_SECRET", "")
-    if not expected or not x_dispatch_secret or not __import__("hmac").compare_digest(x_dispatch_secret, expected):
+    if (
+        not expected
+        or not x_dispatch_secret
+        or not __import__("hmac").compare_digest(x_dispatch_secret, expected)
+    ):
         raise HTTPException(401, "Invalid dispatch secret")
     now = datetime.now(timezone.utc).isoformat()
-    rows = db("GET", "reminders", params={"select": "id,user_id,title,due_at,status", "status": "eq.pending",
-              "due_at": f"lte.{now}", "limit": "100"})
+    rows = db(
+        "GET",
+        "reminders",
+        params={
+            "select": "id,user_id,title,due_at,status",
+            "status": "eq.pending",
+            "due_at": f"lte.{now}",
+            "limit": "100",
+        },
+    )
     results = []
     for reminder in rows:
         try:
@@ -317,10 +534,17 @@ def scheduled_dispatch_due(x_dispatch_secret: str | None = Header(default=None))
 @app.get("/api/admin/push-deliveries")
 def push_deliveries(limit: int = 100, admin=Depends(current_admin)):
     limit = max(1, min(limit, 500))
-    return {"items": db("GET", "push_deliveries", params={"select": "*", "order": "created_at.desc", "limit": str(limit)})}
+    return {
+        "items": db(
+            "GET",
+            "push_deliveries",
+            params={"select": "*", "order": "created_at.desc", "limit": str(limit)},
+        )
+    }
 
 
 # ---- In-app voice calling (Gemini Live WebSocket; no telephone numbers or PSTN) ----
+
 
 class VoicePreferencesInput(BaseModel):
     enabled: bool = False
@@ -336,9 +560,11 @@ class VoiceSessionResponse(BaseModel):
 
 
 def _voice_session_for_user(session_id: str, user_id: str) -> dict[str, Any]:
-    rows = db("GET", "voice_call_sessions", params={
-        "select": "*", "id": f"eq.{session_id}", "user_id": f"eq.{user_id}", "limit": "1"
-    })
+    rows = db(
+        "GET",
+        "voice_call_sessions",
+        params={"select": "*", "id": f"eq.{session_id}", "user_id": f"eq.{user_id}", "limit": "1"},
+    )
     if not rows:
         raise HTTPException(404, "Voice call session not found")
     return rows[0]
@@ -346,55 +572,92 @@ def _voice_session_for_user(session_id: str, user_id: str) -> dict[str, Any]:
 
 @app.get("/api/voice/preferences")
 def get_voice_preferences(user=Depends(authenticated_user)):
-    rows = db("GET", "voice_call_preferences", params={
-        "select": "*", "user_id": f"eq.{user['user_id']}", "limit": "1"
-    })
-    return {"item": rows[0] if rows else {
-        "user_id": user["user_id"], "enabled": False, "incoming_mode": "both",
-        "quiet_hours_start": None, "quiet_hours_end": None,
-        "timezone": "Asia/Kolkata", "max_calls_per_day": 5
-    }}
+    rows = db(
+        "GET",
+        "voice_call_preferences",
+        params={"select": "*", "user_id": f"eq.{user['user_id']}", "limit": "1"},
+    )
+    return {
+        "item": rows[0]
+        if rows
+        else {
+            "user_id": user["user_id"],
+            "enabled": False,
+            "incoming_mode": "both",
+            "quiet_hours_start": None,
+            "quiet_hours_end": None,
+            "timezone": "Asia/Kolkata",
+            "max_calls_per_day": 5,
+        }
+    }
 
 
 @app.put("/api/voice/preferences")
 def put_voice_preferences(body: VoicePreferencesInput, user=Depends(authenticated_user)):
-    payload = {**body.model_dump(), "user_id": user["user_id"],
-               "updated_at": datetime.now(timezone.utc).isoformat()}
-    rows = db("POST", "voice_call_preferences", params={"on_conflict": "user_id"},
-              payload=payload, prefer="resolution=merge-duplicates,return=representation")
+    payload = {
+        **body.model_dump(),
+        "user_id": user["user_id"],
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    rows = db(
+        "POST",
+        "voice_call_preferences",
+        params={"on_conflict": "user_id"},
+        payload=payload,
+        prefer="resolution=merge-duplicates,return=representation",
+    )
     return {"item": rows[0] if rows else payload}
 
 
 @app.get("/api/voice/sessions")
 def list_voice_sessions(limit: int = 20, user=Depends(authenticated_user)):
     limit = max(1, min(limit, 50))
-    rows = db("GET", "voice_call_sessions", params={
-        "select": "id,reminder_id,status,initiation_mode,title,created_at,ringing_at,accepted_at,ended_at,end_reason,duration_seconds,summary",
-        "user_id": f"eq.{user['user_id']}", "order": "created_at.desc", "limit": str(limit)
-    })
+    rows = db(
+        "GET",
+        "voice_call_sessions",
+        params={
+            "select": "id,reminder_id,status,initiation_mode,title,created_at,ringing_at,accepted_at,ended_at,end_reason,duration_seconds,summary",
+            "user_id": f"eq.{user['user_id']}",
+            "order": "created_at.desc",
+            "limit": str(limit),
+        },
+    )
     return {"items": rows}
 
 
 @app.post("/api/voice/sessions/{session_id}/respond")
-def respond_to_voice_call(session_id: str, body: VoiceSessionResponse,
-                          user=Depends(authenticated_user)):
+def respond_to_voice_call(
+    session_id: str, body: VoiceSessionResponse, user=Depends(authenticated_user)
+):
     session = _voice_session_for_user(session_id, user["user_id"])
     if session["status"] != "ringing":
         raise HTTPException(409, "This call is no longer ringing")
     now = datetime.now(timezone.utc).isoformat()
-    updates = {"status": body.status, "end_reason": "user_declined" if body.status == "declined" else None}
+    updates = {
+        "status": body.status,
+        "end_reason": "user_declined" if body.status == "declined" else None,
+    }
     if body.status == "accepted":
         updates["accepted_at"] = now
     else:
         updates["ended_at"] = now
-    rows = db("PATCH", "voice_call_sessions", params={
-        "id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}", "status": "eq.ringing"
-    }, payload=updates)
+    rows = db(
+        "PATCH",
+        "voice_call_sessions",
+        params={
+            "id": f"eq.{session_id}",
+            "user_id": f"eq.{user['user_id']}",
+            "status": "eq.ringing",
+        },
+        payload=updates,
+    )
     if not rows:
         raise HTTPException(409, "Call state changed; refresh and try again")
-    db("POST", "voice_call_events", payload={
-        "session_id": session_id, "user_id": user["user_id"], "event": body.status
-    })
+    db(
+        "POST",
+        "voice_call_events",
+        payload={"session_id": session_id, "user_id": user["user_id"], "event": body.status},
+    )
     return {"item": rows[0]}
 
 
@@ -406,7 +669,9 @@ def create_gemini_live_credential(session_id: str, user=Depends(authenticated_us
         raise HTTPException(409, "Accept the incoming call before connecting audio")
     api_key = os.getenv("GEMINI_API_KEY", "")
     if not api_key:
-        raise HTTPException(503, "Gemini Live is not configured on the server (GEMINI_API_KEY missing)")
+        raise HTTPException(
+            503, "Gemini Live is not configured on the server (GEMINI_API_KEY missing)"
+        )
 
     model = os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live")
     instructions = (
@@ -421,28 +686,34 @@ def create_gemini_live_credential(session_id: str, user=Depends(authenticated_us
     )
     now = datetime.now(timezone.utc)
     expires = (now + timedelta(minutes=5)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
     token_payload = {
-        "uses": 1,
-        "expireTime": expires,
-        "liveConnectConstraints": {
-            "model": f"models/{model}",
-            "config": {
-                "responseModalities": ["AUDIO"],
-                "systemInstruction": {"parts": [{"text": instructions}]},
-                "speechConfig": {
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": {"voiceName": os.getenv("GEMINI_LIVE_VOICE", "Aoede")}
-                    }
-                }
-            }
+        "authToken": {
+            "uses": 1,
+            "expireTime": expires,
+            "liveConnectConstraints": {
+                "model": f"models/{model}",
+                "config": {
+                    "responseModalities": ["AUDIO"],
+                    "systemInstruction": {"parts": [{"text": instructions}]},
+                    "speechConfig": {
+                        "voiceConfig": {
+                            "prebuiltVoiceConfig": {
+                                "voiceName": os.getenv("GEMINI_LIVE_VOICE", "Aoede")
+                            }
+                        }
+                    },
+                },
+            },
         }
     }
+
     try:
         response = httpx.post(
             "https://generativelanguage.googleapis.com/v1beta/auth_tokens",
             headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
             json=token_payload,
-            timeout=20
+            timeout=20,
         )
         response.raise_for_status()
         token_result = response.json()
@@ -459,13 +730,22 @@ def create_gemini_live_credential(session_id: str, user=Depends(authenticated_us
     token_name = token_result.get("name")
     if not token_name:
         raise HTTPException(502, "Gemini Live did not return an ephemeral token")
-    db("PATCH", "voice_call_sessions", params={
-        "id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}"
-    }, payload={"status": "connecting", "ai_provider": "gemini_live", "transport": "websocket"})
-    db("POST", "voice_call_events", payload={
-        "session_id": session_id, "user_id": user["user_id"], "event": "gemini_live_token_issued",
-        "details": {"model": model, "expires_at": token_result.get("expireTime")}
-    })
+    db(
+        "PATCH",
+        "voice_call_sessions",
+        params={"id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}"},
+        payload={"status": "connecting", "ai_provider": "gemini_live", "transport": "websocket"},
+    )
+    db(
+        "POST",
+        "voice_call_events",
+        payload={
+            "session_id": session_id,
+            "user_id": user["user_id"],
+            "event": "gemini_live_token_issued",
+            "details": {"model": model, "expires_at": token_result.get("expireTime")},
+        },
+    )
     # The one-use ephemeral token is returned; GEMINI_API_KEY never leaves Render.
     return {
         "ephemeral_token": token_name,
@@ -474,8 +754,9 @@ def create_gemini_live_credential(session_id: str, user=Depends(authenticated_us
         "websocket_url": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained",
         "transport": "websocket",
         "input_audio": "audio/pcm;rate=16000",
-        "output_audio": "audio/pcm;rate=24000"
+        "output_audio": "audio/pcm;rate=24000",
     }
+
 
 @app.post("/api/voice/sessions/{session_id}/end")
 def end_voice_call(session_id: str, user=Depends(authenticated_user)):
@@ -483,12 +764,17 @@ def end_voice_call(session_id: str, user=Depends(authenticated_user)):
     if session["status"] not in {"accepted", "connecting", "active"}:
         raise HTTPException(409, "This call is not active")
     now = datetime.now(timezone.utc).isoformat()
-    rows = db("PATCH", "voice_call_sessions", params={
-        "id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}"
-    }, payload={"status": "completed", "ended_at": now, "end_reason": "user_ended"})
-    db("POST", "voice_call_events", payload={
-        "session_id": session_id, "user_id": user["user_id"], "event": "completed"
-    })
+    rows = db(
+        "PATCH",
+        "voice_call_sessions",
+        params={"id": f"eq.{session_id}", "user_id": f"eq.{user['user_id']}"},
+        payload={"status": "completed", "ended_at": now, "end_reason": "user_ended"},
+    )
+    db(
+        "POST",
+        "voice_call_events",
+        payload={"session_id": session_id, "user_id": user["user_id"], "event": "completed"},
+    )
     return {"item": rows[0] if rows else None}
 
 
@@ -526,69 +812,119 @@ def _send_voice_call_push(token: str, session_id: str, title: str, mode: str) ->
 def create_test_voice_call(user=Depends(authenticated_user)):
     """Send an authenticated, opt-in test call invitation to this user's registered devices."""
     user_id = user["user_id"]
-    preferences = db("GET", "voice_call_preferences", params={
-        "select": "*", "user_id": f"eq.{user_id}", "limit": "1"
-    })
+    preferences = db(
+        "GET",
+        "voice_call_preferences",
+        params={"select": "*", "user_id": f"eq.{user_id}", "limit": "1"},
+    )
     if not preferences or not preferences[0].get("enabled"):
         raise HTTPException(409, "Enable voice calls in the app before requesting a test call")
     if not os.getenv("GEMINI_API_KEY"):
-        raise HTTPException(503, "Gemini Live is not configured on the server (GEMINI_API_KEY missing)")
+        raise HTTPException(
+            503, "Gemini Live is not configured on the server (GEMINI_API_KEY missing)"
+        )
 
     now = datetime.now(timezone.utc)
-    recent = db("GET", "voice_call_sessions", params={
-        "select": "id", "user_id": f"eq.{user_id}",
-        "created_at": f"gte.{(now - timedelta(seconds=60)).isoformat()}",
-        "order": "created_at.desc", "limit": "1"
-    })
+    recent = db(
+        "GET",
+        "voice_call_sessions",
+        params={
+            "select": "id",
+            "user_id": f"eq.{user_id}",
+            "created_at": f"gte.{(now - timedelta(seconds=60)).isoformat()}",
+            "order": "created_at.desc",
+            "limit": "1",
+        },
+    )
     if recent:
         raise HTTPException(429, "Please wait 60 seconds between test-call requests")
 
-    devices = db("GET", "companion_devices", params={
-        "select": "id,expo_push_token", "user_id": f"eq.{user_id}",
-        "active": "eq.true", "notifications_enabled": "eq.true"
-    })
+    devices = db(
+        "GET",
+        "companion_devices",
+        params={
+            "select": "id,expo_push_token",
+            "user_id": f"eq.{user_id}",
+            "active": "eq.true",
+            "notifications_enabled": "eq.true",
+        },
+    )
     devices = [device for device in devices if device.get("expo_push_token")]
     if not devices:
-        raise HTTPException(409, "No active device is registered for push notifications. Reopen the app and allow notifications.")
+        raise HTTPException(
+            409,
+            "No active device is registered for push notifications. Reopen the app and allow notifications.",
+        )
 
     mode = preferences[0].get("incoming_mode", "both")
     initiation_mode = "automatic" if mode in {"automatic", "both"} else "notification"
-    created = db("POST", "voice_call_sessions", payload={
-        "user_id": user_id, "reminder_id": None, "status": "ringing",
-        "initiation_mode": initiation_mode, "transport": "websocket",
-        "ai_provider": "gemini_live", "title": "Personal AI Companion test call",
-        "context": {"source": "manual_test", "test_call": True}
-    })
+    created = db(
+        "POST",
+        "voice_call_sessions",
+        payload={
+            "user_id": user_id,
+            "reminder_id": None,
+            "status": "ringing",
+            "initiation_mode": initiation_mode,
+            "transport": "websocket",
+            "ai_provider": "gemini_live",
+            "title": "Personal AI Companion test call",
+            "context": {"source": "manual_test", "test_call": True},
+        },
+    )
     if not created:
         raise HTTPException(502, "Could not create the test-call session")
     session = created[0]
     session_id = session["id"]
-    db("POST", "voice_call_events", payload={
-        "session_id": session_id, "user_id": user_id, "event": "test_call_created",
-        "details": {"device_count": len(devices), "mode": mode}
-    })
+    db(
+        "POST",
+        "voice_call_events",
+        payload={
+            "session_id": session_id,
+            "user_id": user_id,
+            "event": "test_call_created",
+            "details": {"device_count": len(devices), "mode": mode},
+        },
+    )
 
     results = []
     for device in devices:
         outcome = _send_voice_call_push(
-            device["expo_push_token"], session_id,
-            "Personal AI Companion test call", mode
+            device["expo_push_token"], session_id, "Personal AI Companion test call", mode
         )
         results.append({"device_id": device["id"], **outcome})
-        db("POST", "voice_call_events", payload={
-            "session_id": session_id, "user_id": user_id, "event": "test_push_" + outcome["status"],
-            "details": {"device_id": device["id"], **outcome}
-        })
+        db(
+            "POST",
+            "voice_call_events",
+            payload={
+                "session_id": session_id,
+                "user_id": user_id,
+                "event": "test_push_" + outcome["status"],
+                "details": {"device_id": device["id"], **outcome},
+            },
+        )
 
     accepted_by_expo = sum(item["status"] == "sent" for item in results)
     if accepted_by_expo == 0:
-        db("PATCH", "voice_call_sessions", params={"id": f"eq.{session_id}"},
-           payload={"status": "failed", "ended_at": datetime.now(timezone.utc).isoformat(),
-                    "end_reason": "push_delivery_failed"})
-        db("POST", "voice_call_events", payload={
-            "session_id": session_id, "user_id": user_id, "event": "test_call_failed"
-        })
-        raise HTTPException(502, "Expo did not accept the test-call notification. Check device registration and push credentials.")
+        db(
+            "PATCH",
+            "voice_call_sessions",
+            params={"id": f"eq.{session_id}"},
+            payload={
+                "status": "failed",
+                "ended_at": datetime.now(timezone.utc).isoformat(),
+                "end_reason": "push_delivery_failed",
+            },
+        )
+        db(
+            "POST",
+            "voice_call_events",
+            payload={"session_id": session_id, "user_id": user_id, "event": "test_call_failed"},
+        )
+        raise HTTPException(
+            502,
+            "Expo did not accept the test-call notification. Check device registration and push credentials.",
+        )
 
     return {
         "session_id": session_id,
@@ -596,7 +932,7 @@ def create_test_voice_call(user=Depends(authenticated_user)):
         "devices_targeted": len(devices),
         "notifications_accepted_by_expo": accepted_by_expo,
         "results": results,
-        "note": "Expo acceptance is not proof of device delivery. Accept the incoming notification in the app, then connect audio."
+        "note": "Expo acceptance is not proof of device delivery. Accept the incoming notification in the app, then connect audio.",
     }
 
 
@@ -607,21 +943,33 @@ def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=
     from zoneinfo import ZoneInfo
 
     expected = os.getenv("COMPANION_DISPATCH_SECRET", "")
-    if not expected or not x_dispatch_secret or not hmac.compare_digest(x_dispatch_secret, expected):
+    if (
+        not expected
+        or not x_dispatch_secret
+        or not hmac.compare_digest(x_dispatch_secret, expected)
+    ):
         raise HTTPException(401, "Invalid dispatch secret")
 
     now = datetime.now(timezone.utc)
-    due = db("GET", "reminders", params={
-        "select": "id,user_id,title,notes,due_at,status",
-        "status": "eq.pending", "due_at": f"lte.{now.isoformat()}",
-        "order": "due_at.asc", "limit": "100"
-    })
+    due = db(
+        "GET",
+        "reminders",
+        params={
+            "select": "id,user_id,title,notes,due_at,status",
+            "status": "eq.pending",
+            "due_at": f"lte.{now.isoformat()}",
+            "order": "due_at.asc",
+            "limit": "100",
+        },
+    )
     results = []
     for reminder in due:
         user_id = reminder["user_id"]
-        preferences = db("GET", "voice_call_preferences", params={
-            "select": "*", "user_id": f"eq.{user_id}", "limit": "1"
-        })
+        preferences = db(
+            "GET",
+            "voice_call_preferences",
+            params={"select": "*", "user_id": f"eq.{user_id}", "limit": "1"},
+        )
         if not preferences or not preferences[0].get("enabled"):
             continue
         pref = preferences[0]
@@ -629,55 +977,102 @@ def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=
             local_now = now.astimezone(ZoneInfo(pref.get("timezone") or "Asia/Kolkata"))
         except Exception:
             local_now = now
-        if _inside_quiet_hours(local_now, pref.get("quiet_hours_start"), pref.get("quiet_hours_end")):
+        if _inside_quiet_hours(
+            local_now, pref.get("quiet_hours_start"), pref.get("quiet_hours_end")
+        ):
             continue
 
         # Enforce a per-local-day call cap and one invitation per reminder.
         local_midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
         day_start_utc = local_midnight.astimezone(timezone.utc).isoformat()
-        prior_today = db("GET", "voice_call_sessions", params={
-            "select": "id", "user_id": f"eq.{user_id}",
-            "created_at": f"gte.{day_start_utc}", "limit": "31"
-        })
+        prior_today = db(
+            "GET",
+            "voice_call_sessions",
+            params={
+                "select": "id",
+                "user_id": f"eq.{user_id}",
+                "created_at": f"gte.{day_start_utc}",
+                "limit": "31",
+            },
+        )
         if len(prior_today) >= int(pref.get("max_calls_per_day", 5)):
             continue
-        existing = db("GET", "voice_call_sessions", params={
-            "select": "id", "reminder_id": f"eq.{reminder['id']}", "limit": "1"
-        })
+        existing = db(
+            "GET",
+            "voice_call_sessions",
+            params={"select": "id", "reminder_id": f"eq.{reminder['id']}", "limit": "1"},
+        )
         if existing:
             continue
 
         mode = pref.get("incoming_mode", "both")
         initiation_mode = "automatic" if mode in {"automatic", "both"} else "notification"
-        created = db("POST", "voice_call_sessions", payload={
-            "user_id": user_id, "reminder_id": reminder["id"], "status": "ringing",
-            "initiation_mode": initiation_mode, "transport": "websocket",
-            "ai_provider": "gemini_live", "title": reminder["title"],
-            "context": {"notes": reminder.get("notes", "")}
-        })
+        created = db(
+            "POST",
+            "voice_call_sessions",
+            payload={
+                "user_id": user_id,
+                "reminder_id": reminder["id"],
+                "status": "ringing",
+                "initiation_mode": initiation_mode,
+                "transport": "websocket",
+                "ai_provider": "gemini_live",
+                "title": reminder["title"],
+                "context": {"notes": reminder.get("notes", "")},
+            },
+        )
         if not created:
             continue
         call_session = created[0]
-        db("POST", "voice_call_events", payload={
-            "session_id": call_session["id"], "user_id": user_id, "event": "ringing",
-            "details": {"mode": mode}
-        })
-        devices = db("GET", "companion_devices", params={
-            "select": "id,expo_push_token", "user_id": f"eq.{user_id}",
-            "active": "eq.true", "notifications_enabled": "eq.true"
-        })
+        db(
+            "POST",
+            "voice_call_events",
+            payload={
+                "session_id": call_session["id"],
+                "user_id": user_id,
+                "event": "ringing",
+                "details": {"mode": mode},
+            },
+        )
+        devices = db(
+            "GET",
+            "companion_devices",
+            params={
+                "select": "id,expo_push_token",
+                "user_id": f"eq.{user_id}",
+                "active": "eq.true",
+                "notifications_enabled": "eq.true",
+            },
+        )
         sent = 0
         for device in devices:
             token = device.get("expo_push_token")
             if not token:
                 continue
             outcome = _send_voice_call_push(token, call_session["id"], reminder["title"], mode)
-            db("POST", "push_deliveries", payload={
-                "user_id": user_id, "device_id": device["id"], "reminder_id": reminder["id"],
-                "provider": "expo", "status": outcome["status"], "provider_response": outcome
-            })
+            db(
+                "POST",
+                "push_deliveries",
+                payload={
+                    "user_id": user_id,
+                    "device_id": device["id"],
+                    "reminder_id": reminder["id"],
+                    "provider": "expo",
+                    "status": outcome["status"],
+                    "provider_response": outcome,
+                },
+            )
             sent += outcome["status"] == "sent"
-        results.append({"reminder_id": reminder["id"], "session_id": call_session["id"],
-                        "devices_notified": sent, "mode": mode})
-    return {"processed": len(results), "results": results,
-            "note": "Push wakes the app when Android permits. Full-screen native ringing requires the Android development build."}
+        results.append(
+            {
+                "reminder_id": reminder["id"],
+                "session_id": call_session["id"],
+                "devices_notified": sent,
+                "mode": mode,
+            }
+        )
+    return {
+        "processed": len(results),
+        "results": results,
+        "note": "Push wakes the app when Android permits. Full-screen native ringing requires the Android development build.",
+    }

@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-const CHANNEL_ID = 'deadline-alerts';
+const CHANNEL_ID = 'deadline-alerts-v2';
 const CATEGORY_ID = 'REMINDER_ALERT';
 const STORAGE_KEY = '@personal-ai-companion/reminder-notification-ids-v1';
 const EVERY_MS = 5 * 60 * 1000;
@@ -42,7 +42,6 @@ export async function initializeReminderNotifications(): Promise<boolean> {
         importance: Notifications.AndroidImportance.MAX,
         vibrationPattern: [0, 900, 350, 900],
         lightColor: '#315fce',
-        sound: 'default',
         enableVibrate: true,
         enableLights: true,
       });
@@ -108,7 +107,6 @@ export async function scheduleReminderAlerts(reminder: ReminderAlert): Promise<v
       content: {
         title: 'Personal AI Companion',
         body: reminder.title,
-        sound: 'default',
         priority: Notifications.AndroidNotificationPriority.MAX,
         categoryIdentifier: CATEGORY_ID,
         data: { reminderId: reminder.id },

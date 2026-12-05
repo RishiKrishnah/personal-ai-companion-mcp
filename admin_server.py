@@ -692,28 +692,26 @@ def create_gemini_live_credential(session_id: str, voice_name: str = "Aoede", us
     now = datetime.now(timezone.utc)
     expires = (now + timedelta(minutes=5)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
+    # Ephemeral tokens must use the v1alpha Live constrained API. Lock only
+    # the model, response modality, and server-owned system instruction. Do NOT
+    # lock speechConfig here: the mobile client must supply the selected voice
+    # in its first WebSocket setup message for per-session voice selection.
     token_payload = {
         "uses": 1,
         "expireTime": expires,
-        "bidiGenerateContentSetup": {
+        "liveConnectConstraints": {
             "model": f"models/{model}",
-            "generationConfig": {
+            "config": {
                 "responseModalities": ["AUDIO"],
-                "speechConfig": {
-                    "voiceConfig": {
-                        "prebuiltVoiceConfig": {
-                            "voiceName": voice_name
-                        }
-                    }
-                },
+                "systemInstruction": {"parts": [{"text": instructions}]},
             },
-            "systemInstruction": {"parts": [{"text": instructions}]},
         },
+        "lockAdditionalFields": [],
     }
 
     try:
         response = httpx.post(
-            "https://generativelanguage.googleapis.com/v1beta/auth_tokens",
+            "https://generativelanguage.googleapis.com/v1alpha/auth_tokens",
             headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
             json=token_payload,
             timeout=20,
@@ -746,7 +744,7 @@ def create_gemini_live_credential(session_id: str, voice_name: str = "Aoede", us
             "session_id": session_id,
             "user_id": user["user_id"],
             "event": "gemini_live_token_issued",
-            "details": {"model": model, "expires_at": token_result.get("expireTime")},
+            "details": {"model": model, "voice_name": voice_name, "expires_at": token_result.get("expireTime")},
         },
     )
     # The one-use ephemeral token is returned; GEMINI_API_KEY never leaves Render.
@@ -755,7 +753,7 @@ def create_gemini_live_credential(session_id: str, voice_name: str = "Aoede", us
         "expires_at": token_result.get("expireTime", expires),
         "model": model,
         "voice_name": voice_name,
-        "websocket_url": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained",
+        "websocket_url": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained",
         "transport": "websocket",
         "input_audio": "audio/pcm;rate=16000",
         "output_audio": "audio/pcm;rate=24000",

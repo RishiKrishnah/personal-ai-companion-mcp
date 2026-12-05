@@ -77,6 +77,9 @@ export class GeminiLiveConnection {
   private closed = false;
   private playbackSpeed = 0.8;
   private pitchSemitones = 0;
+  private queuedAudioMs = 0;
+  private playbackStarted = false;
+  private readonly initialBufferMs = 500;
 
   constructor(callbacks: CallCallbacks) {
     this.callbacks = callbacks;
@@ -120,7 +123,7 @@ export class GeminiLiveConnection {
                 startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
                 endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
                 prefixPaddingMs: 300,
-                silenceDurationMs: 1500
+                silenceDurationMs: 1800
               },
               activityHandling: 'NO_INTERRUPTION',
               turnCoverage: 'TURN_INCLUDES_ALL_INPUT'
@@ -162,7 +165,6 @@ export class GeminiLiveConnection {
             this.outputQueue.detune.value = this.pitchSemitones * 100;
             this.outputQueue.connect(this.context.destination);
             void this.context.resume();
-            this.outputQueue.start(this.context.currentTime);
             this.callbacks.onStatus('listening', 'Connected. You can speak now.');
             this.callbacks.onReady?.();
             resolve();
@@ -187,7 +189,10 @@ export class GeminiLiveConnection {
               this.callbacks.onText?.(part.text);
             }
           }
+<<<<<<< HEAD
 
+=======
+          if (message.serverContent?.turnComplete) this.startBufferedPlayback();
           const transcript = message.outputTranscription?.text;
 
           if (transcript) {
@@ -255,11 +260,23 @@ export class GeminiLiveConnection {
     const channel = buffer.getChannelData(0);
     for (let i = 0; i < sampleCount; i += 1) channel[i] = pcm[i] / 32768;
     this.outputQueue.enqueueBuffer(buffer);
+    this.queuedAudioMs += (sampleCount / OUTPUT_RATE) * 1000;
+    if (!this.playbackStarted && this.queuedAudioMs >= this.initialBufferMs) {
+      this.startBufferedPlayback();
+    }
+  }
+
+  private startBufferedPlayback(): void {
+    if (this.playbackStarted || !this.context || !this.outputQueue || this.queuedAudioMs <= 0) return;
+    this.playbackStarted = true;
+    this.outputQueue.start(this.context.currentTime + 0.05);
   }
 
   async close(): Promise<void> {
     this.closed = true;
     this.ready = false;
+    this.playbackStarted = false;
+    this.queuedAudioMs = 0;
     try { this.socket?.close(1000, 'Call ended by user'); } catch { /* already closed */ }
     this.socket = null;
     try { this.outputQueue?.stop(); } catch { /* already stopped */ }

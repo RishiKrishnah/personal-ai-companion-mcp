@@ -77,7 +77,7 @@ export class GeminiLiveConnection {
   private callbacks: CallCallbacks;
   private ready = false;
   private closed = false;
-  private playbackSpeed = 0.8;
+  private playbackSpeed = 0.4;
   private pendingTurnBuffers: ReturnType<AudioContext['createBuffer']>[] = [];
   private playbackStarted = false;
 
@@ -86,7 +86,7 @@ export class GeminiLiveConnection {
   }
 
   setPlaybackSpeed(speed: number): void {
-    this.playbackSpeed = Math.max(0.3, Math.min(1.1, speed));
+    this.playbackSpeed = Math.max(0.2, Math.min(0.6, speed));
     if (this.outputQueue) {
       this.outputQueue.playbackRate.value = this.playbackSpeed;
     }

@@ -221,9 +221,8 @@ export class GeminiLiveConnection {
     this.pendingTurnBuffers = [];
     if (!this.playbackStarted) {
       this.playbackStarted = true;
-      // Pitch correction adds processing latency; schedule slightly ahead.
-      const latency = this.outputQueue.getLatency?.() ?? 0;
-      this.outputQueue.start(Math.max(0, this.context.currentTime - latency));
+      // Start immediately after the complete response turn has been queued.
+      this.outputQueue.start(this.context.currentTime);
     }
   }
 

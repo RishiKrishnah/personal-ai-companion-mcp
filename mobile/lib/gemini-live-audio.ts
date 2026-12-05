@@ -75,16 +75,26 @@ export class GeminiLiveConnection {
   private callbacks: CallCallbacks;
   private ready = false;
   private closed = false;
-  private playbackSpeed = 0.85;
+  private playbackSpeed = 0.8;
+  private pitchSemitones = 0;
 
   constructor(callbacks: CallCallbacks) {
     this.callbacks = callbacks;
   }
 
   setPlaybackSpeed(speed: number): void {
-    this.playbackSpeed = Math.max(0.65, Math.min(1.25, speed));
+    this.playbackSpeed = Math.max(0.3, Math.min(1.1, speed));
     if (this.outputQueue) {
       this.outputQueue.playbackRate.value = this.playbackSpeed;
+    }
+  }
+
+  setPitch(semitones: number): void {
+    this.pitchSemitones = Math.max(-12, Math.min(12, semitones));
+    if (this.outputQueue) {
+      // detune is expressed in cents: 100 cents = one semitone.
+      // This changes pitch independently from the time-stretch playback rate.
+      this.outputQueue.detune.value = this.pitchSemitones * 100;
     }
   }
 
@@ -138,6 +148,7 @@ export class GeminiLiveConnection {
             this.context = new AudioContext();
             this.outputQueue = this.context.createBufferQueueSource({ pitchCorrection: true });
             this.outputQueue.playbackRate.value = this.playbackSpeed;
+            this.outputQueue.detune.value = this.pitchSemitones * 100;
             this.outputQueue.connect(this.context.destination);
             void this.context.resume();
             this.outputQueue.start(this.context.currentTime);

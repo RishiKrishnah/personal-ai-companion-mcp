@@ -92,6 +92,12 @@ export class GeminiLiveConnection {
     }
   }
 
+  // Adjust pitch independently from speech speed. Values are cents: 100 cents = 1 semitone.
+  setPitchCents(cents: number): void {
+    const clampedCents = Math.max(-500, Math.min(500, Math.round(cents / 100) * 100));
+    if (this.outputQueue) this.outputQueue.detune.value = clampedCents;
+  }
+
   connect(credential: GeminiLiveCredential): Promise<void> {
     return new Promise((resolve, reject) => {
       if (!credential.ephemeral_token || !credential.websocket_url) {
@@ -171,8 +177,9 @@ export class GeminiLiveConnection {
             this.ready = true;
             this.context = new AudioContext();
             this.outputQueue = this.context.createBufferQueueSource({ pitchCorrection: true });
-            // Keep native Gemini voice timbre untouched. playbackRate is speed-only. 
+            // Pitch is a separate, live detune control; playbackRate remains speed-only.
             this.outputQueue.playbackRate.value = this.playbackSpeed;
+            this.outputQueue.detune.value = 0;
             this.outputQueue.connect(this.context.destination);
             void this.context.resume();
             this.callbacks.onStatus('listening', 'Connected. You can speak now.');

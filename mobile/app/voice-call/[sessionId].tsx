@@ -23,7 +23,7 @@ export default function VoiceCallScreen() {
   const [status, setStatus] = useState('Preparing your call…');
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
-  const [playbackSpeed, setPlaybackSpeed] = useState(0.8);
+  const [playbackSpeed, setPlaybackSpeed] = useState(0.4);
   const [pitchCents, setPitchCents] = useState(-1000);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
@@ -65,7 +65,7 @@ export default function VoiceCallScreen() {
   }, [sessionId]);
 
   function changePlaybackSpeed(speed: number) {
-    const clampedSpeed = Math.max(0.3, Math.min(1.1, Math.round(speed * 10) / 10));
+    const clampedSpeed = Math.max(0.2, Math.min(0.6, Math.round(speed * 10) / 10));
     setPlaybackSpeed(clampedSpeed);
     connectionRef.current?.setPlaybackSpeed(clampedSpeed);
   }
@@ -193,8 +193,8 @@ export default function VoiceCallScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Decrease speech speed"
                 onPress={() => changePlaybackSpeed(playbackSpeed - 0.1)}
-                disabled={playbackSpeed <= 0.3}
-                style={[styles.speedAdjustButton, playbackSpeed <= 0.3 && styles.speedAdjustButtonDisabled]}
+                disabled={playbackSpeed <= 0.2}
+                style={[styles.speedAdjustButton, playbackSpeed <= 0.2 && styles.speedAdjustButtonDisabled]}
               >
                 <Text style={styles.speedAdjustText}>−</Text>
               </Pressable>
@@ -202,14 +202,14 @@ export default function VoiceCallScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Increase speech speed"
                 onPress={() => changePlaybackSpeed(playbackSpeed + 0.1)}
-                disabled={playbackSpeed >= 1.1}
-                style={[styles.speedAdjustButton, playbackSpeed >= 1.1 && styles.speedAdjustButtonDisabled]}
+                disabled={playbackSpeed >= 0.6}
+                style={[styles.speedAdjustButton, playbackSpeed >= 0.6 && styles.speedAdjustButtonDisabled]}
               >
                 <Text style={styles.speedAdjustText}>+</Text>
               </Pressable>
             </View>
             <View style={styles.speedPresets}>
-              {[0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1].map((speed) => (
+              {[0.2, 0.3, 0.4, 0.5, 0.6].map((speed) => (
                 <Pressable
                   key={speed}
                   accessibilityRole="button"
@@ -228,8 +228,8 @@ export default function VoiceCallScreen() {
           </View>
           <View style={styles.speedPanel}>
             <Text style={styles.speedTitle}>Live voice pitch</Text>
-            <Text style={styles.speedValue}>{(pitchCents / 100).toFixed(0)} ST</Text>
-            <Text style={styles.speedHint}>Choose a lower pitch from −15 to −10 semitones. Adjustments apply live.</Text>
+            <Text style={styles.speedValue}>{({ '-1500': 'Ultra Bass', '-1400': 'Deep Bass', '-1300': 'Dark', '-1200': 'Warm', '-1100': 'Low', '-1000': 'Natural Low' } as Record<string, string>)[String(pitchCents)]}</Text>
+            <Text style={styles.speedHint}>Choose a pitch character. The selected pitch setting remains unchanged.</Text>
             <View style={styles.speedControls}>
               <Pressable accessibilityRole="button" accessibilityLabel="Lower voice pitch" onPress={() => changePitch(pitchCents - 100)} disabled={pitchCents <= -1500} style={[styles.speedAdjustButton, pitchCents <= -1500 && styles.speedAdjustButtonDisabled]}>
                 <Text style={styles.speedAdjustText}>−</Text>
@@ -243,12 +243,12 @@ export default function VoiceCallScreen() {
             </View>
             <View style={styles.speedPresets}>
               {[-1500, -1400, -1300, -1200, -1100, -1000].map((cents) => (
-                <Pressable key={cents} accessibilityRole="button" accessibilityLabel={`Set voice pitch to ${cents / 100} semitones`} accessibilityState={{ selected: pitchCents === cents }} onPress={() => changePitch(cents)} style={[styles.speedPreset, pitchCents === cents && styles.speedPresetActive]}>
-                  <Text style={[styles.speedPresetText, pitchCents === cents && styles.speedPresetTextActive]}>{(cents / 100).toFixed(0)} ST</Text>
+                <Pressable key={cents} accessibilityRole="button" accessibilityLabel={`Select ${({ '-1500': 'Ultra Bass', '-1400': 'Deep Bass', '-1300': 'Dark', '-1200': 'Warm', '-1100': 'Low', '-1000': 'Natural Low' } as Record<string, string>)[String(cents)]} voice character`} accessibilityState={{ selected: pitchCents === cents }} onPress={() => changePitch(cents)} style={[styles.speedPreset, pitchCents === cents && styles.speedPresetActive]}>
+                  <Text style={[styles.speedPresetText, pitchCents === cents && styles.speedPresetTextActive]}>{({ '-1500': 'Ultra Bass', '-1400': 'Deep Bass', '-1300': 'Dark', '-1200': 'Warm', '-1100': 'Low', '-1000': 'Natural Low' } as Record<string, string>)[String(cents)]}</Text>
                 </Pressable>
               ))}
             </View>
-            <Text style={styles.speedHint}>Available range: −15 ST to −10 ST. Applies immediately to incoming AI audio.</Text>
+            <Text style={styles.speedHint}>Voice character labels are display names only; each keeps its existing pitch setting.</Text>
           </View>
           </>
         )}

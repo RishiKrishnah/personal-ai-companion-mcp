@@ -662,7 +662,7 @@ def respond_to_voice_call(
 
 
 @app.post("/api/voice/sessions/{session_id}/live-credential")
-def create_gemini_live_credential(session_id: str, user=Depends(authenticated_user)):
+def create_gemini_live_credential(session_id: str, voice_name: str = "Aoede", user=Depends(authenticated_user)):
     """Mint a one-use Gemini Live API ephemeral token for an accepted in-app call."""
     session = _voice_session_for_user(session_id, user["user_id"])
     if session["status"] != "accepted":
@@ -674,6 +674,15 @@ def create_gemini_live_credential(session_id: str, user=Depends(authenticated_us
         )
 
     model = os.getenv("GEMINI_LIVE_MODEL", "gemini-3.8-live")
+    allowed_voices = {
+        "Zephyr", "Puck", "Charon", "Kore", "Fenrir", "Leda", "Orus", "Aoede",
+        "Callirrhoe", "Autonoe", "Enceladus", "Iapetus", "Umbriel", "Algieba",
+        "Despina", "Erinome", "Algenib", "Rasalgethi", "Laomedeia", "Achernar",
+        "Alnilam", "Schedar", "Gacrux", "Pulcherrima", "Achird", "Zubenelgenubi",
+        "Vindemiatrix", "Sadachbia", "Sadaltager", "Sulafat",
+    }
+    if voice_name not in allowed_voices:
+        raise HTTPException(400, "Unsupported Gemini Live voice name")
     instructions = (
         "You are Personal AI Companion, speaking on an in-app reminder call. "
         "Start by briefly identifying yourself and explaining the reminder. "
@@ -681,6 +690,8 @@ def create_gemini_live_credential(session_id: str, user=Depends(authenticated_us
         "The user may ask you to complete or postpone this reminder, or create another reminder. "
         "Never claim an action was completed unless the trusted app backend confirms it. "
         "Do not invent reminder details. Keep responses concise and conversational. "
+        "Finish each response completely; do not stop merely because the user makes a brief sound, breathes, or pauses. "
+        "This call is configured not to interrupt your generated speech when microphone activity is detected. "
         "This is a private in-app internet call, not a telephone call."
         + f" Current reminder: {session['title']}."
     )
@@ -697,7 +708,7 @@ def create_gemini_live_credential(session_id: str, user=Depends(authenticated_us
                 "speechConfig": {
                     "voiceConfig": {
                         "prebuiltVoiceConfig": {
-                            "voiceName": os.getenv("GEMINI_LIVE_VOICE", "Aoede")
+                            "voiceName": voice_name
                         }
                     }
                 },

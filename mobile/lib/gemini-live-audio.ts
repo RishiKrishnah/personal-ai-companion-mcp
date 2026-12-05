@@ -99,9 +99,32 @@ export class GeminiLiveConnection {
           }
         }));
       };
-      socket.onmessage = (event) => {
+            
+      socket.onmessage = async (event) => {
         try {
-          const message = JSON.parse(String(event.data));
+          const data = event.data;
+          let raw: string;
+
+          if (typeof data === 'string') {
+            raw = data;
+          } else if (data && typeof data.text === 'function') {
+            // React Native may deliver WebSocket messages as Blob.
+            raw = await data.text();
+          } else if (data instanceof ArrayBuffer) {
+            raw = new TextDecoder().decode(data);
+          } else {
+            throw new Error(`Unsupported WebSocket message type: ${typeof data}`);
+          }
+
+          const message = JSON.parse(raw);
+
+          if (message.error) {
+            const detail = message.error.message || 'Gemini Live returned an error.';
+            console.error('Gemini Live server error:', message.error);
+            this.callbacks.onStatus('error', detail);
+            return;
+          }
+
           if (message.setupComplete) {
             this.ready = true;
             this.context = new AudioContext();
@@ -114,28 +137,52 @@ export class GeminiLiveConnection {
             resolve();
             return;
           }
+
           if (message.serverContent?.interrupted) {
             this.outputQueue?.clearBuffers();
             this.callbacks.onStatus('interrupted', 'You interrupted the assistant.');
           }
+
           const parts = message.serverContent?.modelTurn?.parts || [];
+
           for (const part of parts) {
-            const data = part.inlineData?.data;
-            if (data && this.context && this.outputQueue) this.enqueueOutput(data);
-            if (part.text) this.callbacks.onText?.(part.text);
+            const audio = part.inlineData?.data;
+
+            if (audio && this.context && this.outputQueue) {
+              this.enqueueOutput(audio);
+            }
+
+            if (part.text) {
+              this.callbacks.onText?.(part.text);
+            }
           }
+
           const transcript = message.outputTranscription?.text;
-          if (transcript) this.callbacks.onText?.(transcript);
+
+          if (transcript) {
+            this.callbacks.onText?.(transcript);
+          }
+
           if (parts.some((part: any) => Boolean(part.inlineData?.data))) {
             this.callbacks.onStatus('speaking', 'Companion is speaking…');
           } else if (message.serverContent?.turnComplete) {
             this.callbacks.onStatus('listening', 'Listening…');
           }
-          if (message.goAway) this.callbacks.onStatus('ended', 'Gemini is closing this session.');
-        } catch {
-          this.callbacks.onStatus('error', 'Received an unreadable response from Gemini Live.');
+
+          if (message.goAway) {
+            this.callbacks.onStatus('ended', 'Gemini is closing this session.');
+          }
+        } catch (error) {
+          console.error('Gemini Live message parsing failed:', error);
+          this.callbacks.onStatus(
+            'error',
+            `Could not parse Gemini Live response: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
         }
       };
+
       socket.onerror = () => {
         const error = new Error('Gemini Live WebSocket connection failed.');
         this.callbacks.onStatus('error', error.message);

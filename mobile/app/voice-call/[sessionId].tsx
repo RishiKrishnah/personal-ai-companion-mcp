@@ -148,21 +148,21 @@ export default function VoiceCallScreen() {
         {!connected && !loading && call && (
           <View style={styles.voicePanel}>
             <Text style={styles.speedTitle}>Choose AI voice</Text>
-            <Text style={styles.speedValue}>{voiceName}</Text>
-            <Text style={styles.speedHint}>Select a voice before connecting. You can change it any time before the call starts.</Text>
+            <Text style={styles.speedValue}>Selected: {voiceName}</Text>
+            <Text style={styles.speedHint}>Tap a voice below to select it. The selected voice will be applied when you connect.</Text>
             <ScrollView style={styles.voiceList} nestedScrollEnabled>
               <View style={styles.speedPresets}>
                 {voiceOptions.map((voice) => (
                   <Pressable
                     key={voice}
-                    accessibilityRole="button"
-                    accessibilityLabel={'Select ' + voice + ' voice'}
-                    accessibilityState={{ selected: voiceName === voice }}
+                    accessibilityRole="radio"
+                    accessibilityLabel={voice + ' Gemini voice'}
+                    accessibilityState={{ checked: voiceName === voice, selected: voiceName === voice }}
                     onPress={() => setVoiceName(voice)}
                     style={[styles.voicePreset, voiceName === voice && styles.speedPresetActive]}
                   >
                     <Text style={[styles.speedPresetText, voiceName === voice && styles.speedPresetTextActive]}>
-                      {voice}
+                      {voiceName === voice ? '✓  ' : ''}{voice}
                     </Text>
                   </Pressable>
                 ))}

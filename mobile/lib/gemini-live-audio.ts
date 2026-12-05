@@ -189,9 +189,7 @@ export class GeminiLiveConnection {
               this.callbacks.onText?.(part.text);
             }
           }
-<<<<<<< HEAD
 
-=======
           if (message.serverContent?.turnComplete) this.startBufferedPlayback();
           const transcript = message.outputTranscription?.text;
 

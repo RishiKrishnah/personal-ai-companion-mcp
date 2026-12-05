@@ -120,8 +120,10 @@ export class GeminiLiveConnection {
                 startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
                 endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
                 prefixPaddingMs: 300,
-                silenceDurationMs: 1000
-              }
+                silenceDurationMs: 1500
+              },
+              activityHandling: 'NO_INTERRUPTION',
+              turnCoverage: 'TURN_INCLUDES_ALL_INPUT'
             }
           }
         }));

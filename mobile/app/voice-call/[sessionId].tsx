@@ -24,7 +24,7 @@ export default function VoiceCallScreen() {
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
   const [playbackSpeed, setPlaybackSpeed] = useState(0.8);
-  const [pitchSemitones, setPitchSemitones] = useState(0);
+  const [pitchSemitones, setPitchSemitones] = useState(-12);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
 
@@ -62,7 +62,7 @@ export default function VoiceCallScreen() {
   }
 
   function changePitch(semitones: number) {
-    const clampedPitch = Math.max(-12, Math.min(12, semitones));
+    const clampedPitch = Math.max(-15, Math.min(-10, semitones));
     setPitchSemitones(clampedPitch);
     connectionRef.current?.setPitch(clampedPitch);
   }
@@ -139,7 +139,7 @@ export default function VoiceCallScreen() {
             <Text style={styles.noticeTitle}>{connected ? 'Gemini Live connected' : 'Private in-app voice call'}</Text>
             <Text style={styles.noticeText}>
               {connected
-                ? 'Your microphone is streaming to Gemini Live. Speak naturally; the assistant can be interrupted while it responds.'
+                ? 'Your microphone is streaming to Gemini Live. Speak naturally. The assistant uses less-sensitive voice activity detection to reduce accidental interruptions.'
                 : 'Connect to start a live audio session. Microphone access is requested only when you tap Connect.'}
             </Text>
             {!!transcript && <Text style={styles.transcript}>{transcript}</Text>}
@@ -194,7 +194,7 @@ export default function VoiceCallScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Lower AI voice pitch"
                 onPress={() => changePitch(pitchSemitones - 1)}
-                disabled={pitchSemitones <= -12}
+                disabled={pitchSemitones <= -15}
                 style={[styles.speedAdjustButton, pitchSemitones <= -12 && styles.speedAdjustButtonDisabled]}
               >
                 <Text style={styles.speedAdjustText}>−</Text>
@@ -203,14 +203,14 @@ export default function VoiceCallScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Raise AI voice pitch"
                 onPress={() => changePitch(pitchSemitones + 1)}
-                disabled={pitchSemitones >= 12}
+                disabled={pitchSemitones >= -10}
                 style={[styles.speedAdjustButton, pitchSemitones >= 12 && styles.speedAdjustButtonDisabled]}
               >
                 <Text style={styles.speedAdjustText}>+</Text>
               </Pressable>
             </View>
             <View style={styles.speedPresets}>
-              {[-12, -6, -3, 0, 3, 6, 12].map((pitch) => (
+              {[-15, -14, -13, -12, -11, -10].map((pitch) => (
                 <Pressable
                   key={pitch}
                   accessibilityRole="button"
@@ -225,7 +225,7 @@ export default function VoiceCallScreen() {
                 </Pressable>
               ))}
             </View>
-            <Text style={styles.speedHint}>Pitch range: −12 to +12 semitones. 0 st is the original voice pitch.</Text>
+            <Text style={styles.speedHint}>Pitch range: −15 st to −10 st. The original voice pitch is 0 st.</Text>
           </View>
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}

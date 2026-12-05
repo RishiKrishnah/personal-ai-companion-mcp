@@ -29,23 +29,12 @@ export default function VoiceCallScreen() {
   const mountedRef = useRef(true);
   const [voiceName, setVoiceName] = useState('Aoede');
   const voiceOptions = [
-    { name: 'Aoede', style: 'Breezy' }, { name: 'Kore', style: 'Firm' },
-    { name: 'Puck', style: 'Upbeat' }, { name: 'Charon', style: 'Informative' },
-    { name: 'Fenrir', style: 'Excitable' }, { name: 'Leda', style: 'Youthful' },
-    { name: 'Zephyr', style: 'Bright' }, { name: 'Orus', style: 'Firm' },
-    { name: 'Callirrhoe', style: 'Easy-going' }, { name: 'Autonoe', style: 'Bright' },
-    { name: 'Enceladus', style: 'Breathy' }, { name: 'Iapetus', style: 'Clear' },
-    { name: 'Umbriel', style: 'Easy-going' }, { name: 'Algieba', style: 'Smooth' },
-    { name: 'Despina', style: 'Smooth' }, { name: 'Erinome', style: 'Clear' },
-    { name: 'Algenib', style: 'Gravelly' }, { name: 'Rasalgethi', style: 'Informative' },
-    { name: 'Laomedeia', style: 'Upbeat' }, { name: 'Achernar', style: 'Soft' },
-    { name: 'Alnilam', style: 'Firm' }, { name: 'Schedar', style: 'Even' },
-    { name: 'Gacrux', style: 'Mature' }, { name: 'Pulcherrima', style: 'Forward' },
-    { name: 'Achird', style: 'Friendly' }, { name: 'Zubenelgenubi', style: 'Casual' },
-    { name: 'Vindemiatrix', style: 'Gentle' }, { name: 'Sadachbia', style: 'Lively' },
-    { name: 'Sadaltager', style: 'Knowledgeable' }, { name: 'Sulafat', style: 'Warm' },
+    'Aoede', 'Kore', 'Puck', 'Charon', 'Fenrir', 'Leda', 'Zephyr', 'Orus',
+    'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba',
+    'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar',
+    'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi',
+    'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat',
   ];
-
   const onMicrophoneBuffer = useCallback((buffer: { data: ArrayBuffer; sampleRate: number }) => {
     connectionRef.current?.sendMicrophoneBuffer(buffer.data, buffer.sampleRate);
   }, []);
@@ -212,16 +201,16 @@ export default function VoiceCallScreen() {
               <View style={styles.speedPresets}>
                 {voiceOptions.map((voice) => (
                   <Pressable
-                    key={voice.name}
+                    key={voice}
                     accessibilityRole="button"
-                    accessibilityLabel={'Select ' + voice.name + ' voice, ' + voice.style}
-                    accessibilityState={{ selected: voiceName === voice.name }}
+                    accessibilityLabel={'Select ' + voice + ' voice'}
+                    accessibilityState={{ selected: voiceName === voice }}
                     disabled={connected}
-                    onPress={() => setVoiceName(voice.name)}
+                    onPress={() => setVoiceName(voice)}
                     style={[styles.voicePreset, voiceName === voice.name && styles.speedPresetActive, connected && styles.speedAdjustButtonDisabled]}
                   >
                     <Text style={[styles.speedPresetText, voiceName === voice.name && styles.speedPresetTextActive]}>
-                      {voice.name} · {voice.style}
+                      {voice}
                     </Text>
                   </Pressable>
                 ))}

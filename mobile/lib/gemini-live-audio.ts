@@ -83,6 +83,9 @@ export class GeminiLiveConnection {
 
   setPlaybackSpeed(speed: number): void {
     this.playbackSpeed = Math.max(0.65, Math.min(1.25, speed));
+    if (this.outputQueue) {
+      this.outputQueue.playbackRate.value = this.playbackSpeed;
+    }
   }
 
   connect(credential: GeminiLiveCredential): Promise<void> {
@@ -133,7 +136,8 @@ export class GeminiLiveConnection {
           if (message.setupComplete) {
             this.ready = true;
             this.context = new AudioContext();
-            this.outputQueue = this.context.createBufferQueueSource();
+            this.outputQueue = this.context.createBufferQueueSource({ pitchCorrection: true });
+            this.outputQueue.playbackRate.value = this.playbackSpeed;
             this.outputQueue.connect(this.context.destination);
             void this.context.resume();
             this.outputQueue.start(this.context.currentTime);
@@ -223,10 +227,9 @@ export class GeminiLiveConnection {
     const sampleCount = Math.floor(bytes.byteLength / 2);
     if (!sampleCount) return;
     const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, sampleCount);
-    // Changing the buffer sample rate adjusts playback duration without altering the PCM data.
-    // This also changes pitch; pitch-preserving time stretching would need a separate DSP stage.
-    const playbackSampleRate = OUTPUT_RATE * this.playbackSpeed;
-    const buffer = this.context.createBuffer(1, sampleCount, playbackSampleRate);
+    // Keep the PCM buffer at its true source rate. Playback speed is controlled
+    // by AudioBufferQueueSourceNode.playbackRate, with pitch correction enabled.
+    const buffer = this.context.createBuffer(1, sampleCount, OUTPUT_RATE);
     const channel = buffer.getChannelData(0);
     for (let i = 0; i < sampleCount; i += 1) channel[i] = pcm[i] / 32768;
     this.outputQueue.enqueueBuffer(buffer);

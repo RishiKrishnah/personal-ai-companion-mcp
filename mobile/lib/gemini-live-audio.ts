@@ -19,14 +19,14 @@ type CallCallbacks = {
 const INPUT_RATE = 16000;
 const OUTPUT_RATE = 24000;
 
-// Per-voice timbre profiles. Values are cents (100 cents = one semitone).
-// Keep these subtle so each Gemini voice retains its identity and intelligibility.
+// Five intentionally distinct pitch profiles. Detune is measured in cents
+// (100 cents = one semitone); playbackRate remains independent speech-speed control.
 const VOICE_PITCH_CENTS: Record<string, number> = {
-  Charon: -40,
-  Fenrir: -20,
+  Charon: -200,
+  Fenrir: -100,
   Aoede: 0,
-  Puck: 20,
-  Kore: 40,
+  Puck: 100,
+  Kore: 200,
 };
 
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

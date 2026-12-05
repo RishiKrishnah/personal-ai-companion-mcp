@@ -128,7 +128,7 @@ export default function VoiceCallScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.content}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.brand}>PERSONAL AI COMPANION</Text>
         <View style={styles.avatar}><Text style={styles.avatarText}>AI</Text></View>
         <Text style={styles.title}>{call?.title || 'Reminder call'}</Text>
@@ -223,14 +223,14 @@ export default function VoiceCallScreen() {
           <Text style={styles.endText}>{ending ? 'Ending…' : 'End call'}</Text>
         </Pressable>
         <Pressable onPress={() => router.replace('/')}><Text style={styles.back}>Back to reminders</Text></Pressable>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#101827' },
-  content: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 },
+  content: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   brand: { color: '#9db7ff', fontSize: 11, fontWeight: '800', letterSpacing: 2 },
   avatar: { width: 112, height: 112, borderRadius: 56, backgroundColor: '#263c68', alignItems: 'center', justifyContent: 'center', marginTop: 48, marginBottom: 28 },
   avatarText: { color: '#fff', fontSize: 34, fontWeight: '800' },
@@ -253,7 +253,6 @@ const styles = StyleSheet.create({
   speedPresetText: { color: '#c0cce0', fontSize: 11, fontWeight: '600' },
   speedPresetTextActive: { color: '#fff' },
   speedHint: { color: '#91a3bd', fontSize: 10, textAlign: 'center', marginTop: 8 },
-  pitchDivider: { height: 1, alignSelf: 'stretch', backgroundColor: '#34445b', marginVertical: 14 },
   voicePanel: { backgroundColor: '#1b2a40', borderRadius: 16, padding: 14, marginTop: 14, width: '100%', alignItems: 'center' },
   voiceList: { maxHeight: 180, width: '100%', marginTop: 8 },
   voicePreset: { backgroundColor: '#263c55', paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, margin: 3 },

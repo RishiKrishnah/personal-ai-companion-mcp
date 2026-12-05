@@ -4,6 +4,7 @@ export type GeminiLiveCredential = {
   ephemeral_token: string;
   expires_at: string;
   model: string;
+  voice_name: string;
   websocket_url: string;
 };
 
@@ -113,7 +114,16 @@ export class GeminiLiveConnection {
         socket.send(JSON.stringify({
           setup: {
             model: credential.model.startsWith('models/') ? credential.model : `models/${credential.model}`,
-            generationConfig: { responseModalities: ['AUDIO'] },
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: {
+                  prebuiltVoiceConfig: {
+                    voiceName: credential.voice_name
+                  }
+                }
+              }
+            },
             realtimeInputConfig: {
               automaticActivityDetection: {
                 disabled: false,

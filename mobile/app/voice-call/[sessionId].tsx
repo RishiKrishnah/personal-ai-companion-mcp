@@ -24,6 +24,7 @@ export default function VoiceCallScreen() {
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
   const [playbackSpeed, setPlaybackSpeed] = useState(0.85);
+  const [pitchSemitones, setPitchSemitones] = useState(0);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
 
@@ -55,9 +56,15 @@ export default function VoiceCallScreen() {
   }, [sessionId]);
 
   function changePlaybackSpeed(speed: number) {
-    const clampedSpeed = Math.max(0.65, Math.min(1.25, speed));
+    const clampedSpeed = Math.max(0.3, Math.min(1.1, Math.round(speed * 10) / 10));
     setPlaybackSpeed(clampedSpeed);
     connectionRef.current?.setPlaybackSpeed(clampedSpeed);
+  }
+
+  function changePitch(semitones: number) {
+    const clampedPitch = Math.max(-12, Math.min(12, semitones));
+    setPitchSemitones(clampedPitch);
+    connectionRef.current?.setPitch(clampedPitch);
   }
 
   async function connectAudio() {
@@ -141,29 +148,29 @@ export default function VoiceCallScreen() {
         {connected && (
           <View style={styles.speedPanel}>
             <Text style={styles.speedTitle}>AI speech speed</Text>
-            <Text style={styles.speedValue}>{playbackSpeed.toFixed(2)}×</Text>
+            <Text style={styles.speedValue}>{playbackSpeed.toFixed(1)}×</Text>
             <View style={styles.speedControls}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Decrease speech speed"
-                onPress={() => changePlaybackSpeed(playbackSpeed - 0.05)}
-                disabled={playbackSpeed <= 0.65}
-                style={[styles.speedAdjustButton, playbackSpeed <= 0.65 && styles.speedAdjustButtonDisabled]}
+                onPress={() => changePlaybackSpeed(playbackSpeed - 0.1)}
+                disabled={playbackSpeed <= 0.3}
+                style={[styles.speedAdjustButton, playbackSpeed <= 0.3 && styles.speedAdjustButtonDisabled]}
               >
                 <Text style={styles.speedAdjustText}>−</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Increase speech speed"
-                onPress={() => changePlaybackSpeed(playbackSpeed + 0.05)}
-                disabled={playbackSpeed >= 1.25}
-                style={[styles.speedAdjustButton, playbackSpeed >= 1.25 && styles.speedAdjustButtonDisabled]}
+                onPress={() => changePlaybackSpeed(playbackSpeed + 0.1)}
+                disabled={playbackSpeed >= 1.1}
+                style={[styles.speedAdjustButton, playbackSpeed >= 1.1 && styles.speedAdjustButtonDisabled]}
               >
                 <Text style={styles.speedAdjustText}>+</Text>
               </Pressable>
             </View>
             <View style={styles.speedPresets}>
-              {[0.65, 0.75, 0.85, 1.0, 1.15, 1.25].map((speed) => (
+              {[0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1].map((speed) => (
                 <Pressable
                   key={speed}
                   accessibilityRole="button"
@@ -173,12 +180,52 @@ export default function VoiceCallScreen() {
                   style={[styles.speedPreset, playbackSpeed === speed && styles.speedPresetActive]}
                 >
                   <Text style={[styles.speedPresetText, playbackSpeed === speed && styles.speedPresetTextActive]}>
-                    {speed}×
+                    {speed.toFixed(1)}×
                   </Text>
                 </Pressable>
               ))}
             </View>
-            <Text style={styles.speedHint}>Adjusts the next audio chunks; pitch may change slightly.</Text>
+            <Text style={styles.speedHint}>Changes playback tempo while pitch correction is enabled.</Text>
+            <View style={styles.pitchDivider} />
+            <Text style={styles.speedTitle}>AI voice pitch</Text>
+            <Text style={styles.speedValue}>{pitchSemitones > 0 ? '+' : ''}{pitchSemitones} st</Text>
+            <View style={styles.speedControls}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Lower AI voice pitch"
+                onPress={() => changePitch(pitchSemitones - 1)}
+                disabled={pitchSemitones <= -12}
+                style={[styles.speedAdjustButton, pitchSemitones <= -12 && styles.speedAdjustButtonDisabled]}
+              >
+                <Text style={styles.speedAdjustText}>−</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Raise AI voice pitch"
+                onPress={() => changePitch(pitchSemitones + 1)}
+                disabled={pitchSemitones >= 12}
+                style={[styles.speedAdjustButton, pitchSemitones >= 12 && styles.speedAdjustButtonDisabled]}
+              >
+                <Text style={styles.speedAdjustText}>+</Text>
+              </Pressable>
+            </View>
+            <View style={styles.speedPresets}>
+              {[-12, -6, -3, 0, 3, 6, 12].map((pitch) => (
+                <Pressable
+                  key={pitch}
+                  accessibilityRole="button"
+                  accessibilityLabel={'Set voice pitch to ' + pitch + ' semitones'}
+                  accessibilityState={{ selected: pitchSemitones === pitch }}
+                  onPress={() => changePitch(pitch)}
+                  style={[styles.speedPreset, pitchSemitones === pitch && styles.speedPresetActive]}
+                >
+                  <Text style={[styles.speedPresetText, pitchSemitones === pitch && styles.speedPresetTextActive]}>
+                    {pitch > 0 ? '+' : ''}{pitch} st
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <Text style={styles.speedHint}>Pitch range: −12 to +12 semitones. 0 st is the original voice pitch.</Text>
           </View>
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}
@@ -221,6 +268,7 @@ const styles = StyleSheet.create({
   speedPresetText: { color: '#c0cce0', fontSize: 11, fontWeight: '600' },
   speedPresetTextActive: { color: '#fff' },
   speedHint: { color: '#91a3bd', fontSize: 10, textAlign: 'center', marginTop: 8 },
+  pitchDivider: { height: 1, alignSelf: 'stretch', backgroundColor: '#34445b', marginVertical: 14 },
   error: { color: '#ff9d9d', marginTop: 18, textAlign: 'center' },
   connectButton: { backgroundColor: '#2d68cf', borderRadius: 28, paddingVertical: 15, paddingHorizontal: 42, marginTop: 30 },
   connectText: { color: '#fff', fontWeight: '800', fontSize: 15 },

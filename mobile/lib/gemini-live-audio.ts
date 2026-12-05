@@ -75,9 +75,14 @@ export class GeminiLiveConnection {
   private callbacks: CallCallbacks;
   private ready = false;
   private closed = false;
+  private playbackSpeed = 0.85;
 
   constructor(callbacks: CallCallbacks) {
     this.callbacks = callbacks;
+  }
+
+  setPlaybackSpeed(speed: number): void {
+    this.playbackSpeed = Math.max(0.65, Math.min(1.25, speed));
   }
 
   connect(credential: GeminiLiveCredential): Promise<void> {
@@ -218,7 +223,10 @@ export class GeminiLiveConnection {
     const sampleCount = Math.floor(bytes.byteLength / 2);
     if (!sampleCount) return;
     const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, sampleCount);
-    const buffer = this.context.createBuffer(1, sampleCount, OUTPUT_RATE);
+    // Changing the buffer sample rate adjusts playback duration without altering the PCM data.
+    // This also changes pitch; pitch-preserving time stretching would need a separate DSP stage.
+    const playbackSampleRate = OUTPUT_RATE * this.playbackSpeed;
+    const buffer = this.context.createBuffer(1, sampleCount, playbackSampleRate);
     const channel = buffer.getChannelData(0);
     for (let i = 0; i < sampleCount; i += 1) channel[i] = pcm[i] / 32768;
     this.outputQueue.enqueueBuffer(buffer);

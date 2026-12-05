@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, SafeAreaView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useAudioStream, requestRecordingPermissionsAsync } from 'expo-audio';
 import Constants from 'expo-constants';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -27,6 +27,24 @@ export default function VoiceCallScreen() {
   const [pitchSemitones, setPitchSemitones] = useState(-12);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
+  const [voiceName, setVoiceName] = useState('Aoede');
+  const voiceOptions = [
+    { name: 'Aoede', style: 'Breezy' }, { name: 'Kore', style: 'Firm' },
+    { name: 'Puck', style: 'Upbeat' }, { name: 'Charon', style: 'Informative' },
+    { name: 'Fenrir', style: 'Excitable' }, { name: 'Leda', style: 'Youthful' },
+    { name: 'Zephyr', style: 'Bright' }, { name: 'Orus', style: 'Firm' },
+    { name: 'Callirrhoe', style: 'Easy-going' }, { name: 'Autonoe', style: 'Bright' },
+    { name: 'Enceladus', style: 'Breathy' }, { name: 'Iapetus', style: 'Clear' },
+    { name: 'Umbriel', style: 'Easy-going' }, { name: 'Algieba', style: 'Smooth' },
+    { name: 'Despina', style: 'Smooth' }, { name: 'Erinome', style: 'Clear' },
+    { name: 'Algenib', style: 'Gravelly' }, { name: 'Rasalgethi', style: 'Informative' },
+    { name: 'Laomedeia', style: 'Upbeat' }, { name: 'Achernar', style: 'Soft' },
+    { name: 'Alnilam', style: 'Firm' }, { name: 'Schedar', style: 'Even' },
+    { name: 'Gacrux', style: 'Mature' }, { name: 'Pulcherrima', style: 'Forward' },
+    { name: 'Achird', style: 'Friendly' }, { name: 'Zubenelgenubi', style: 'Casual' },
+    { name: 'Vindemiatrix', style: 'Gentle' }, { name: 'Sadachbia', style: 'Lively' },
+    { name: 'Sadaltager', style: 'Knowledgeable' }, { name: 'Sulafat', style: 'Warm' },
+  ];
 
   const onMicrophoneBuffer = useCallback((buffer: { data: ArrayBuffer; sampleRate: number }) => {
     connectionRef.current?.sendMicrophoneBuffer(buffer.data, buffer.sampleRate);
@@ -79,7 +97,7 @@ export default function VoiceCallScreen() {
     try {
       const permission = await requestRecordingPermissionsAsync();
       if (!permission.granted) throw new Error('Microphone permission is required for a voice call.');
-      const credential = await getGeminiLiveCredential(sessionId);
+      const credential = await getGeminiLiveCredential(sessionId, voiceName);
       const connection = new GeminiLiveConnection({
         onStatus: (nextStatus, detail) => {
           if (!mountedRef.current) return;
@@ -139,7 +157,7 @@ export default function VoiceCallScreen() {
             <Text style={styles.noticeTitle}>{connected ? 'Gemini Live connected' : 'Private in-app voice call'}</Text>
             <Text style={styles.noticeText}>
               {connected
-                ? 'Your microphone is streaming to Gemini Live. Speak naturally. The assistant uses less-sensitive voice activity detection to reduce accidental interruptions.'
+                ? 'Your microphone is streaming to Gemini Live. Speak naturally. The assistant is configured to finish speaking without being cut off by microphone activity.'
                 : 'Connect to start a live audio session. Microphone access is requested only when you tap Connect.'}
             </Text>
             {!!transcript && <Text style={styles.transcript}>{transcript}</Text>}
@@ -187,45 +205,29 @@ export default function VoiceCallScreen() {
             </View>
             <Text style={styles.speedHint}>Changes playback tempo while pitch correction is enabled.</Text>
             <View style={styles.pitchDivider} />
-            <Text style={styles.speedTitle}>AI voice pitch</Text>
-            <Text style={styles.speedValue}>{pitchSemitones > 0 ? '+' : ''}{pitchSemitones} st</Text>
-            <View style={styles.speedControls}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Lower AI voice pitch"
-                onPress={() => changePitch(pitchSemitones - 1)}
-                disabled={pitchSemitones <= -15}
-                style={[styles.speedAdjustButton, pitchSemitones <= -12 && styles.speedAdjustButtonDisabled]}
-              >
-                <Text style={styles.speedAdjustText}>−</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Raise AI voice pitch"
-                onPress={() => changePitch(pitchSemitones + 1)}
-                disabled={pitchSemitones >= -10}
-                style={[styles.speedAdjustButton, pitchSemitones >= 12 && styles.speedAdjustButtonDisabled]}
-              >
-                <Text style={styles.speedAdjustText}>+</Text>
-              </Pressable>
-            </View>
-            <View style={styles.speedPresets}>
-              {[-15, -14, -13, -12, -11, -10].map((pitch) => (
-                <Pressable
-                  key={pitch}
-                  accessibilityRole="button"
-                  accessibilityLabel={'Set voice pitch to ' + pitch + ' semitones'}
-                  accessibilityState={{ selected: pitchSemitones === pitch }}
-                  onPress={() => changePitch(pitch)}
-                  style={[styles.speedPreset, pitchSemitones === pitch && styles.speedPresetActive]}
-                >
-                  <Text style={[styles.speedPresetText, pitchSemitones === pitch && styles.speedPresetTextActive]}>
-                    {pitch > 0 ? '+' : ''}{pitch} st
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <Text style={styles.speedHint}>Pitch range: −15 st to −10 st. The original voice pitch is 0 st.</Text>
+            <Text style={styles.speedTitle}>AI voice</Text>
+            <Text style={styles.speedValue}>{voiceName}</Text>
+            <Text style={styles.speedHint}>Choose a named Gemini voice before connecting.</Text>
+            <ScrollView style={styles.voiceList} nestedScrollEnabled>
+              <View style={styles.speedPresets}>
+                {voiceOptions.map((voice) => (
+                  <Pressable
+                    key={voice.name}
+                    accessibilityRole="button"
+                    accessibilityLabel={'Select ' + voice.name + ' voice, ' + voice.style}
+                    accessibilityState={{ selected: voiceName === voice.name }}
+                    disabled={connected}
+                    onPress={() => setVoiceName(voice.name)}
+                    style={[styles.voicePreset, voiceName === voice.name && styles.speedPresetActive, connected && styles.speedAdjustButtonDisabled]}
+                  >
+                    <Text style={[styles.speedPresetText, voiceName === voice.name && styles.speedPresetTextActive]}>
+                      {voice.name} · {voice.style}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+            <Text style={styles.speedHint}>{connected ? 'End this call to change the voice.' : 'Voice is fixed for each call session.'}</Text>
           </View>
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}
@@ -269,6 +271,8 @@ const styles = StyleSheet.create({
   speedPresetTextActive: { color: '#fff' },
   speedHint: { color: '#91a3bd', fontSize: 10, textAlign: 'center', marginTop: 8 },
   pitchDivider: { height: 1, alignSelf: 'stretch', backgroundColor: '#34445b', marginVertical: 14 },
+  voiceList: { maxHeight: 150, width: '100%', marginTop: 8 },
+  voicePreset: { backgroundColor: '#263c55', paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, margin: 3 },
   error: { color: '#ff9d9d', marginTop: 18, textAlign: 'center' },
   connectButton: { backgroundColor: '#2d68cf', borderRadius: 28, paddingVertical: 15, paddingHorizontal: 42, marginTop: 30 },
   connectText: { color: '#fff', fontWeight: '800', fontSize: 15 },

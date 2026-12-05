@@ -23,7 +23,7 @@ export default function VoiceCallScreen() {
   const [status, setStatus] = useState('Preparing your call…');
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
-  const [playbackSpeed, setPlaybackSpeed] = useState(0.85);
+  const [playbackSpeed, setPlaybackSpeed] = useState(0.8);
   const [pitchSemitones, setPitchSemitones] = useState(0);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);

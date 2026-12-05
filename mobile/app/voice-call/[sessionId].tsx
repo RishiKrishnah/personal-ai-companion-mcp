@@ -27,13 +27,8 @@ export default function VoiceCallScreen() {
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
   const [voiceName, setVoiceName] = useState('Aoede');
-  const voiceOptions = [
-    'Aoede', 'Kore', 'Puck', 'Charon', 'Fenrir', 'Leda', 'Zephyr', 'Orus',
-    'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba',
-    'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar',
-    'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi',
-    'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat',
-  ];
+  // Start with five supported, clearly differentiated Gemini Live voices.
+  const voiceOptions = ['Aoede', 'Kore', 'Puck', 'Charon', 'Fenrir'];
   const onMicrophoneBuffer = useCallback((buffer: { data: ArrayBuffer; sampleRate: number }) => {
     connectionRef.current?.sendMicrophoneBuffer(buffer.data, buffer.sampleRate);
   }, []);

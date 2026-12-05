@@ -65,6 +65,7 @@ export function getGeminiLiveCredential(sessionId: string, voiceName = 'Aoede') 
     ephemeral_token: string;
     expires_at: string;
     model: string;
+    voice_name: string;
     websocket_url: string;
     transport: 'websocket';
     input_audio: string;

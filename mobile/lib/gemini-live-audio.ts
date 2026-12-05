@@ -90,7 +90,7 @@ export class GeminiLiveConnection {
   }
 
   setPitch(semitones: number): void {
-    this.pitchSemitones = Math.max(-12, Math.min(12, semitones));
+    this.pitchSemitones = Math.max(-15, Math.min(-10, semitones));
     if (this.outputQueue) {
       // detune is expressed in cents: 100 cents = one semitone.
       // This changes pitch independently from the time-stretch playback rate.
@@ -113,7 +113,16 @@ export class GeminiLiveConnection {
         socket.send(JSON.stringify({
           setup: {
             model: credential.model.startsWith('models/') ? credential.model : `models/${credential.model}`,
-            generationConfig: { responseModalities: ['AUDIO'] }
+            generationConfig: { responseModalities: ['AUDIO'] },
+            realtimeInputConfig: {
+              automaticActivityDetection: {
+                disabled: false,
+                startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
+                endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+                prefixPaddingMs: 300,
+                silenceDurationMs: 1000
+              }
+            }
           }
         }));
       };

@@ -24,7 +24,6 @@ export default function VoiceCallScreen() {
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
   const [playbackSpeed, setPlaybackSpeed] = useState(0.8);
-  const [pitchSemitones, setPitchSemitones] = useState(-12);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
   const [voiceName, setVoiceName] = useState('Aoede');
@@ -66,12 +65,6 @@ export default function VoiceCallScreen() {
     const clampedSpeed = Math.max(0.3, Math.min(1.1, Math.round(speed * 10) / 10));
     setPlaybackSpeed(clampedSpeed);
     connectionRef.current?.setPlaybackSpeed(clampedSpeed);
-  }
-
-  function changePitch(semitones: number) {
-    const clampedPitch = Math.max(-15, Math.min(-10, semitones));
-    setPitchSemitones(clampedPitch);
-    connectionRef.current?.setPitch(clampedPitch);
   }
 
   async function connectAudio() {
@@ -152,6 +145,31 @@ export default function VoiceCallScreen() {
             {!!transcript && <Text style={styles.transcript}>{transcript}</Text>}
           </View>
         )}
+        {!connected && !loading && call && (
+          <View style={styles.voicePanel}>
+            <Text style={styles.speedTitle}>Choose AI voice</Text>
+            <Text style={styles.speedValue}>{voiceName}</Text>
+            <Text style={styles.speedHint}>Select a voice before connecting. You can change it any time before the call starts.</Text>
+            <ScrollView style={styles.voiceList} nestedScrollEnabled>
+              <View style={styles.speedPresets}>
+                {voiceOptions.map((voice) => (
+                  <Pressable
+                    key={voice}
+                    accessibilityRole="button"
+                    accessibilityLabel={'Select ' + voice + ' voice'}
+                    accessibilityState={{ selected: voiceName === voice }}
+                    onPress={() => setVoiceName(voice)}
+                    style={[styles.voicePreset, voiceName === voice && styles.speedPresetActive]}
+                  >
+                    <Text style={[styles.speedPresetText, voiceName === voice && styles.speedPresetTextActive]}>
+                      {voice}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </ScrollView>
+          </View>
+        )}
         {connected && (
           <View style={styles.speedPanel}>
             <Text style={styles.speedTitle}>AI speech speed</Text>
@@ -192,31 +210,7 @@ export default function VoiceCallScreen() {
                 </Pressable>
               ))}
             </View>
-            <Text style={styles.speedHint}>Changes playback tempo while pitch correction is enabled.</Text>
-            <View style={styles.pitchDivider} />
-            <Text style={styles.speedTitle}>AI voice</Text>
-            <Text style={styles.speedValue}>{voiceName}</Text>
-            <Text style={styles.speedHint}>Choose a named Gemini voice before connecting.</Text>
-            <ScrollView style={styles.voiceList} nestedScrollEnabled>
-              <View style={styles.speedPresets}>
-                {voiceOptions.map((voice) => (
-                  <Pressable
-                    key={voice}
-                    accessibilityRole="button"
-                    accessibilityLabel={'Select ' + voice + ' voice'}
-                    accessibilityState={{ selected: voiceName === voice }}
-                    disabled={connected}
-                    onPress={() => setVoiceName(voice)}
-                    style={[styles.voicePreset, voiceName === voice.name && styles.speedPresetActive, connected && styles.speedAdjustButtonDisabled]}
-                  >
-                    <Text style={[styles.speedPresetText, voiceName === voice.name && styles.speedPresetTextActive]}>
-                      {voice}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            </ScrollView>
-            <Text style={styles.speedHint}>{connected ? 'End this call to change the voice.' : 'Voice is fixed for each call session.'}</Text>
+            <Text style={styles.speedHint}>Changes playback tempo while preserving voice pitch.</Text>
           </View>
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}
@@ -260,7 +254,8 @@ const styles = StyleSheet.create({
   speedPresetTextActive: { color: '#fff' },
   speedHint: { color: '#91a3bd', fontSize: 10, textAlign: 'center', marginTop: 8 },
   pitchDivider: { height: 1, alignSelf: 'stretch', backgroundColor: '#34445b', marginVertical: 14 },
-  voiceList: { maxHeight: 150, width: '100%', marginTop: 8 },
+  voicePanel: { backgroundColor: '#1b2a40', borderRadius: 16, padding: 14, marginTop: 14, width: '100%', alignItems: 'center' },
+  voiceList: { maxHeight: 180, width: '100%', marginTop: 8 },
   voicePreset: { backgroundColor: '#263c55', paddingVertical: 8, paddingHorizontal: 10, borderRadius: 8, margin: 3 },
   error: { color: '#ff9d9d', marginTop: 18, textAlign: 'center' },
   connectButton: { backgroundColor: '#2d68cf', borderRadius: 28, paddingVertical: 15, paddingHorizontal: 42, marginTop: 30 },

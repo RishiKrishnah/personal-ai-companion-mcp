@@ -522,6 +522,84 @@ def _send_voice_call_push(token: str, session_id: str, title: str, mode: str) ->
         return {"status": "failed", "error": str(exc)[:400]}
 
 
+@app.post("/api/voice/test-call")
+def create_test_voice_call(user=Depends(authenticated_user)):
+    """Send an authenticated, opt-in test call invitation to this user's registered devices."""
+    user_id = user["user_id"]
+    preferences = db("GET", "voice_call_preferences", params={
+        "select": "*", "user_id": f"eq.{user_id}", "limit": "1"
+    })
+    if not preferences or not preferences[0].get("enabled"):
+        raise HTTPException(409, "Enable voice calls in the app before requesting a test call")
+    if not os.getenv("GEMINI_API_KEY"):
+        raise HTTPException(503, "Gemini Live is not configured on the server (GEMINI_API_KEY missing)")
+
+    now = datetime.now(timezone.utc)
+    recent = db("GET", "voice_call_sessions", params={
+        "select": "id", "user_id": f"eq.{user_id}",
+        "created_at": f"gte.{(now - timedelta(seconds=60)).isoformat()}",
+        "order": "created_at.desc", "limit": "1"
+    })
+    if recent:
+        raise HTTPException(429, "Please wait 60 seconds between test-call requests")
+
+    devices = db("GET", "companion_devices", params={
+        "select": "id,expo_push_token", "user_id": f"eq.{user_id}",
+        "active": "eq.true", "notifications_enabled": "eq.true"
+    })
+    devices = [device for device in devices if device.get("expo_push_token")]
+    if not devices:
+        raise HTTPException(409, "No active device is registered for push notifications. Reopen the app and allow notifications.")
+
+    mode = preferences[0].get("incoming_mode", "both")
+    initiation_mode = "automatic" if mode in {"automatic", "both"} else "notification"
+    created = db("POST", "voice_call_sessions", payload={
+        "user_id": user_id, "reminder_id": None, "status": "ringing",
+        "initiation_mode": initiation_mode, "transport": "websocket",
+        "ai_provider": "gemini_live", "title": "Personal AI Companion test call",
+        "context": {"source": "manual_test", "test_call": True}
+    })
+    if not created:
+        raise HTTPException(502, "Could not create the test-call session")
+    session = created[0]
+    session_id = session["id"]
+    db("POST", "voice_call_events", payload={
+        "session_id": session_id, "user_id": user_id, "event": "test_call_created",
+        "details": {"device_count": len(devices), "mode": mode}
+    })
+
+    results = []
+    for device in devices:
+        outcome = _send_voice_call_push(
+            device["expo_push_token"], session_id,
+            "Personal AI Companion test call", mode
+        )
+        results.append({"device_id": device["id"], **outcome})
+        db("POST", "voice_call_events", payload={
+            "session_id": session_id, "user_id": user_id, "event": "test_push_" + outcome["status"],
+            "details": {"device_id": device["id"], **outcome}
+        })
+
+    accepted_by_expo = sum(item["status"] == "sent" for item in results)
+    if accepted_by_expo == 0:
+        db("PATCH", "voice_call_sessions", params={"id": f"eq.{session_id}"},
+           payload={"status": "failed", "ended_at": datetime.now(timezone.utc).isoformat(),
+                    "end_reason": "push_delivery_failed"})
+        db("POST", "voice_call_events", payload={
+            "session_id": session_id, "user_id": user_id, "event": "test_call_failed"
+        })
+        raise HTTPException(502, "Expo did not accept the test-call notification. Check device registration and push credentials.")
+
+    return {
+        "session_id": session_id,
+        "status": "ringing",
+        "devices_targeted": len(devices),
+        "notifications_accepted_by_expo": accepted_by_expo,
+        "results": results,
+        "note": "Expo acceptance is not proof of device delivery. Accept the incoming notification in the app, then connect audio."
+    }
+
+
 @app.post("/api/internal/voice/dispatch/due")
 def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=None)):
     """Create opt-in in-app call invitations for reminders that became due."""

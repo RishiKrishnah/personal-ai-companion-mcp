@@ -94,7 +94,7 @@ export class GeminiLiveConnection {
 
   // Adjust pitch independently from speech speed. Values are cents: 100 cents = 1 semitone.
   setPitchCents(cents: number): void {
-    const clampedCents = Math.max(-500, Math.min(500, Math.round(cents / 100) * 100));
+    const clampedCents = Math.max(-1500, Math.min(-1000, Math.round(cents / 100) * 100));
     if (this.outputQueue) this.outputQueue.detune.value = clampedCents;
   }
 

@@ -639,8 +639,13 @@ def respond_to_voice_call(
     session_id: str, body: VoiceSessionResponse, user=Depends(authenticated_user)
 ):
     session = _voice_session_for_user(session_id, user["user_id"])
+    # Make Answer/Decline safe to retry after Android process recreation or a
+    # duplicate notification/Telecom callback. Repeating the same terminal
+    # action returns the current session without writing another event.
+    if session["status"] == body.status:
+        return {"item": session}
     if session["status"] != "ringing":
-        raise HTTPException(409, "This call is no longer ringing")
+        raise HTTPException(409, "This call has already been answered or declined")
     now = datetime.now(timezone.utc).isoformat()
     updates = {
         "status": body.status,
@@ -661,7 +666,12 @@ def respond_to_voice_call(
         payload=updates,
     )
     if not rows:
-        raise HTTPException(409, "Call state changed; refresh and try again")
+        # Another callback may have won the conditional update. Treat it as
+        # success only when it made the exact same decision.
+        current = _voice_session_for_user(session_id, user["user_id"])
+        if current["status"] == body.status:
+            return {"item": current}
+        raise HTTPException(409, "Call state changed because another action was processed")
     db(
         "POST",
         "voice_call_events",

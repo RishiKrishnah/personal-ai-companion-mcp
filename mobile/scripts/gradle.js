@@ -17,10 +17,14 @@ if (!task || !allowedTasks.has(task)) {
 }
 
 const isWindows = process.platform === 'win32';
-const wrapper = isWindows ? 'gradlew.bat' : './gradlew';
 const androidDir = path.resolve(__dirname, '..', 'android');
 
-const result = spawnSync(wrapper, [task], {
+// Invoke the wrapper through bash on Unix so builds also work when the
+// repository checkout does not preserve the executable bit on gradlew.
+const command = isWindows ? 'gradlew.bat' : 'bash';
+const args = isWindows ? [task] : ['./gradlew', task];
+
+const result = spawnSync(command, args, {
   cwd: androidDir,
   stdio: 'inherit',
   shell: isWindows,

@@ -986,7 +986,8 @@ def create_test_voice_call(user=Depends(authenticated_user)):
             outcomes.append(_send_fcm_voice_call_push(
                 device["fcm_token"], session_id, "Personal AI Companion test call", mode
             ))
-        if device.get("expo_push_token"):
+        # Avoid duplicate ringing: use Expo only when FCM is absent or fails.
+        if device.get("expo_push_token") and not any(item.get("status") == "sent" for item in outcomes):
             outcomes.append(_send_voice_call_push(
                 device["expo_push_token"], session_id, "Personal AI Companion test call", mode
             ))
@@ -1153,7 +1154,8 @@ def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=
                 outcomes.append(_send_fcm_voice_call_push(
                     device["fcm_token"], call_session["id"], reminder["title"], mode
                 ))
-            if device.get("expo_push_token"):
+            # Use the Expo provider as a fallback, not a second ringing alert.
+            if device.get("expo_push_token") and not any(item.get("status") == "sent" for item in outcomes):
                 outcomes.append(_send_voice_call_push(
                     device["expo_push_token"], call_session["id"], reminder["title"], mode
                 ))

@@ -21,7 +21,7 @@ This migration introduces a native Android incoming-call surface while retaining
 - `POST /api/device/register` accepts either the existing `expo_push_token` or a new `fcm_token`.
 - Existing Expo clients continue using the same request body and conflict target.
 - Android registration now requests the native device token through `expo-notifications` (`getDevicePushTokenAsync`) and submits it alongside the legacy Expo token. If FCM token retrieval fails, Expo registration remains available.
-- The backend sends FCM HTTP v1 messages to registered `fcm_token` values and continues sending Expo pushes to legacy `expo_push_token` values. During migration, both providers may be sent to the same device; provider acceptance is not proof of device delivery.
+- The backend sends FCM HTTP v1 messages to registered `fcm_token` values and continues sending Expo pushes to legacy `expo_push_token` values. FCM is attempted first and Expo is used only if FCM is unavailable or fails, avoiding duplicate ringing alerts; provider acceptance is not proof of device delivery.
 - Configure `FCM_SERVICE_ACCOUNT_JSON` on the Render backend with the Firebase service-account JSON contents. Keep the key out of GitHub. The service account must belong to Firebase project `personal-ai-companion-4cf63` and have permission to send Firebase Cloud Messaging messages.
 - Apply `supabase/migrations/202612060001_add_fcm_device_tokens.sql` before deploying the updated API.
 
@@ -34,7 +34,7 @@ This migration introduces a native Android incoming-call surface while retaining
 - [ ] Add a dedicated native incoming-call notification/action receiver if Expo notification categories do not meet lock-screen requirements.
 - [ ] Integrate Android Telecom/ConnectionService (or a maintained CallKeep-compatible bridge) for native lock-screen ringing and Answer/Decline.
 - [x] Register native FCM tokens from Android alongside legacy Expo tokens.
-- [x] Add Firebase Admin FCM HTTP v1 delivery while retaining Expo delivery for compatibility; both providers are currently attempted when both tokens exist.
+- [x] Add Firebase Admin FCM HTTP v1 delivery while retaining Expo delivery for compatibility; FCM is attempted first; Expo is used only as a fallback when FCM is unavailable or fails.
 - [x] Backend Answer/Decline endpoint is idempotent for duplicate same-action requests and handles concurrent duplicate callbacks safely.
 - [ ] Persist pending native call actions across Android process restarts and reconcile them with server state.
 

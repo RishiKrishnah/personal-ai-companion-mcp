@@ -17,7 +17,7 @@ This migration introduces a native Android incoming-call surface while retaining
 
 ## Phase 1 — additive FCM registration foundation
 
-- `companion_devices.fcm_token` is nullable and has a partial unique index per user.
+- `companion_devices.fcm_token` is nullable and has a unique `(user_id, fcm_token)` index; PostgreSQL permits multiple NULL token values.
 - `POST /api/device/register` accepts either the existing `expo_push_token` or a new `fcm_token`.
 - Existing Expo clients continue using the same request body and conflict target.
 - FCM token registration is only storage groundwork in this phase. The backend still dispatches Expo pushes; FCM delivery is not enabled yet.

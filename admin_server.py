@@ -1006,8 +1006,8 @@ def create_test_voice_call(user=Depends(authenticated_user)):
             },
         )
 
-    accepted_by_expo = sum(item["status"] == "sent" for item in results)
-    if accepted_by_expo == 0:
+    accepted_by_provider = sum(item["status"] == "sent" for item in results)
+    if accepted_by_provider == 0:
         db(
             "PATCH",
             "voice_call_sessions",
@@ -1032,9 +1032,9 @@ def create_test_voice_call(user=Depends(authenticated_user)):
         "session_id": session_id,
         "status": "ringing",
         "devices_targeted": len(devices),
-        "notifications_accepted_by_expo": accepted_by_expo,
+        "notifications_accepted_by_provider": accepted_by_provider,
         "results": results,
-        "note": "Expo acceptance is not proof of device delivery. Accept the incoming notification in the app, then connect audio.",
+        "note": "Provider acceptance is not proof of device delivery. Accept the incoming notification in the app; native full-screen call UI is not enabled yet.",
     }
 
 

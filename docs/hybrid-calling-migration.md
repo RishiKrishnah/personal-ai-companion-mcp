@@ -20,7 +20,9 @@ This migration introduces a native Android incoming-call surface while retaining
 - `companion_devices.fcm_token` is nullable and has a unique `(user_id, fcm_token)` index; PostgreSQL permits multiple NULL token values.
 - `POST /api/device/register` accepts either the existing `expo_push_token` or a new `fcm_token`.
 - Existing Expo clients continue using the same request body and conflict target.
-- FCM token registration is only storage groundwork in this phase. The backend still dispatches Expo pushes; FCM delivery is not enabled yet.
+- Android registration now requests the native device token through `expo-notifications` (`getDevicePushTokenAsync`) and submits it alongside the legacy Expo token. If FCM token retrieval fails, Expo registration remains available.
+- The backend sends FCM HTTP v1 messages to registered `fcm_token` values and continues sending Expo pushes to legacy `expo_push_token` values. During migration, both providers may be sent to the same device; provider acceptance is not proof of device delivery.
+- Configure `FCM_SERVICE_ACCOUNT_JSON` on the Render backend with the Firebase service-account JSON contents. Keep the key out of GitHub. The service account must belong to Firebase project `personal-ai-companion-4cf63` and have permission to send Firebase Cloud Messaging messages.
 - Apply `supabase/migrations/202612060001_add_fcm_device_tokens.sql` before deploying the updated API.
 
 ## Phase 2 — native incoming-call UI (in progress)
@@ -28,10 +30,11 @@ This migration introduces a native Android incoming-call surface while retaining
 - [x] An Expo incoming-call notification Answer response is deduplicated within the running app process, sent to the existing answer endpoint, and routed to the active-call screen.
 - [x] The accepted-notification route now requests automatic Gemini Live connection; the user no longer needs a second `Connect audio` tap after answering an in-app notification.
 - [ ] Add a React Native call UI bridge compatible with React Native 0.88.1 / Android and lock dependencies in `package-lock.json`.
-- [ ] Add a native FirebaseMessagingService, FCM token retrieval/rotation, and native notification action receiver.
+- [x] Retrieve the Android native FCM token using the existing Expo Notifications native-device-token API and register it with the backend; token refresh is picked up on the next app registration pass.
+- [ ] Add a dedicated native incoming-call notification/action receiver if Expo notification categories do not meet lock-screen requirements.
 - [ ] Integrate Android Telecom/ConnectionService (or a maintained CallKeep-compatible bridge) for native lock-screen ringing and Answer/Decline.
-- [ ] Register native FCM tokens from Android and send them alongside legacy Expo tokens.
-- [ ] Add Firebase Admin FCM delivery behind a provider switch, retaining Expo fallback until device tests pass.
+- [x] Register native FCM tokens from Android alongside legacy Expo tokens.
+- [x] Add Firebase Admin FCM HTTP v1 delivery while retaining Expo delivery for compatibility; both providers are currently attempted when both tokens exist.
 - [x] Backend Answer/Decline endpoint is idempotent for duplicate same-action requests and handles concurrent duplicate callbacks safely.
 - [ ] Persist pending native call actions across Android process restarts and reconcile them with server state.
 

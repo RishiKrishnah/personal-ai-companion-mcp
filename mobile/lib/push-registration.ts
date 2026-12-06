@@ -28,7 +28,19 @@ export async function registerPushDevice(): Promise<void> {
   if (!permission.granted) return;
 
   try {
-    const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    // On Android, register the native FCM token as well as the legacy Expo token.
+    // Keeping both during migration allows FCM-first delivery with Expo fallback.
+    const expoToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    let fcmToken: string | undefined;
+    if (Platform.OS === 'android') {
+      try {
+        const deviceToken = await Notifications.getDevicePushTokenAsync();
+        if (deviceToken.type === 'fcm') fcmToken = deviceToken.data;
+      } catch (error) {
+        console.warn('Native FCM token retrieval failed; retaining Expo push registration:', error);
+      }
+    }
+
     const response = await fetch(`${ADMIN_API_URL}/api/device/register`, {
       method: 'POST',
       headers: {
@@ -36,7 +48,8 @@ export async function registerPushDevice(): Promise<void> {
         Authorization: `Bearer ${session.access_token}`,
       },
       body: JSON.stringify({
-        expo_push_token: token,
+        expo_push_token: expoToken,
+        ...(fcmToken ? { fcm_token: fcmToken } : {}),
         device_name: 'Personal AI Companion Android device',
         platform: Platform.OS,
         notifications_enabled: true,

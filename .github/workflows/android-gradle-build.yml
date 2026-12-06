@@ -1,0 +1,68 @@
+name: Android Gradle Build
+
+on:
+  push:
+    branches: [main, "migration/**"]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/android-gradle-build.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/android-gradle-build.yml"
+  workflow_dispatch:
+
+jobs:
+  android-debug:
+    name: Build Android debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install JavaScript dependencies
+        working-directory: mobile
+        run: npm ci
+
+      # The Android debug keystore is intentionally not committed to the repository.
+      # Generate the standard local-development key for this ephemeral CI runner.
+      - name: Generate Android debug keystore
+        working-directory: mobile/android/app
+        shell: bash
+        run: |
+          keytool -genkeypair -v \
+            -storetype JKS \
+            -keystore debug.keystore \
+            -storepass android \
+            -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Build debug APK with Gradle
+        working-directory: mobile
+        run: npm run android:assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: personal-ai-companion-debug-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7

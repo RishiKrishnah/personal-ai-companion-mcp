@@ -28,10 +28,12 @@ This migration introduces a native Android incoming-call surface while retaining
 - [x] An Expo incoming-call notification Answer response is deduplicated within the running app process, sent to the existing answer endpoint, and routed to the active-call screen.
 - [x] The accepted-notification route now requests automatic Gemini Live connection; the user no longer needs a second `Connect audio` tap after answering an in-app notification.
 - [ ] Add a React Native call UI bridge compatible with React Native 0.88.1 / Android and lock dependencies in `package-lock.json`.
+- [ ] Add a native FirebaseMessagingService, FCM token retrieval/rotation, and native notification action receiver.
 - [ ] Integrate Android Telecom/ConnectionService (or a maintained CallKeep-compatible bridge) for native lock-screen ringing and Answer/Decline.
 - [ ] Register native FCM tokens from Android and send them alongside legacy Expo tokens.
 - [ ] Add Firebase Admin FCM delivery behind a provider switch, retaining Expo fallback until device tests pass.
-- [ ] Make Answer idempotent across native Telecom events, notification actions, process restarts, and app navigation.
+- [x] Backend Answer/Decline endpoint is idempotent for duplicate same-action requests and handles concurrent duplicate callbacks safely.
+- [ ] Persist pending native call actions across Android process restarts and reconcile them with server state.
 
 ## Phase 3 — connect answer to Gemini Live (partially implemented)
 

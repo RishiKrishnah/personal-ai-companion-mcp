@@ -75,7 +75,9 @@ async def current_admin(user=Depends(authenticated_user)) -> dict[str, str]:
 
 
 class DeviceRegistration(BaseModel):
-    expo_push_token: str = Field(min_length=10, max_length=512)
+    # Keep Expo registration backwards-compatible while allowing native Android FCM.
+    expo_push_token: str | None = Field(default=None, min_length=10, max_length=512)
+    fcm_token: str | None = Field(default=None, min_length=10, max_length=4096)
     device_name: str = Field(default="Android device", max_length=120)
     platform: str = Field(default="android", max_length=30)
     notifications_enabled: bool = True
@@ -83,16 +85,22 @@ class DeviceRegistration(BaseModel):
 
 @app.post("/api/device/register")
 def register_device(body: DeviceRegistration, user=Depends(authenticated_user)):
+    if not body.expo_push_token and not body.fcm_token:
+        raise HTTPException(422, "At least one push token (expo_push_token or fcm_token) is required")
+
     payload = {
-        **body.model_dump(),
+        **body.model_dump(exclude_none=True),
         "user_id": user["user_id"],
         "active": True,
         "last_seen_at": datetime.now(timezone.utc).isoformat(),
     }
+    # FCM uses its own partial unique index; legacy Expo clients retain their
+    # original conflict target and continue to upsert exactly as before.
+    conflict_target = "user_id,fcm_token" if body.fcm_token else "user_id,expo_push_token"
     rows = db(
         "POST",
         "companion_devices",
-        params={"on_conflict": "user_id,expo_push_token"},
+        params={"on_conflict": conflict_target},
         payload=payload,
         prefer="resolution=merge-duplicates,return=representation",
     )

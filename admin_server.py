@@ -94,9 +94,10 @@ def register_device(body: DeviceRegistration, user=Depends(authenticated_user)):
         "active": True,
         "last_seen_at": datetime.now(timezone.utc).isoformat(),
     }
-    # FCM uses its own partial unique index; legacy Expo clients retain their
-    # original conflict target and continue to upsert exactly as before.
-    conflict_target = "user_id,fcm_token" if body.fcm_token else "user_id,expo_push_token"
+    # Prefer the stable legacy Expo token when both providers are registered.
+    # This updates an existing device row when its FCM token rotates. FCM-only
+    # clients use the dedicated FCM unique index.
+    conflict_target = "user_id,expo_push_token" if body.expo_push_token else "user_id,fcm_token"
     rows = db(
         "POST",
         "companion_devices",

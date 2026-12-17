@@ -1,6 +1,7 @@
+import Config from 'react-native-config';
 import { supabase } from './supabase';
 
-const API_URL = process.env.EXPO_PUBLIC_COMPANION_API_URL?.replace(/\/$/, '');
+const API_URL = Config.COMPANION_API_URL?.replace(/\/$/, '');
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!API_URL) throw new Error('Companion API URL is not configured.');

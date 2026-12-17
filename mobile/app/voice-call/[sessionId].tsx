@@ -13,7 +13,7 @@ import type { GeminiLiveConnection as GeminiLiveConnectionType } from '../../lib
 
 export default function VoiceCallScreen() {
   const isExpoGo = Constants.executionEnvironment === 'storeClient';
-  const { sessionId } = useLocalSearchParams<{ sessionId: string }>();
+  const { sessionId, autoConnect } = useLocalSearchParams<{ sessionId: string; autoConnect?: string }>();
   const router = useRouter();
   const [call, setCall] = useState<VoiceCallSession | null>(null);
   const [loading, setLoading] = useState(true);
@@ -27,6 +27,7 @@ export default function VoiceCallScreen() {
   const [pitchCents, setPitchCents] = useState(-1000);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
   const mountedRef = useRef(true);
+  const autoConnectStartedRef = useRef(false);
   const [voiceName, setVoiceName] = useState('Aoede');
   // Keep the selector focused on five supported Gemini Live voices.
   // Their native Gemini timbres are distinct; the audio layer adds a separate pitch profile.
@@ -63,6 +64,12 @@ export default function VoiceCallScreen() {
       connectionRef.current = null;
     };
   }, [sessionId]);
+
+  useEffect(() => {
+    if (autoConnect !== '1' || loading || !call || autoConnectStartedRef.current) return;
+    autoConnectStartedRef.current = true;
+    void connectAudio();
+  }, [autoConnect, loading, call]);
 
   function changePlaybackSpeed(speed: number) {
     const clampedSpeed = Math.max(0.2, Math.min(0.6, Math.round(speed * 10) / 10));

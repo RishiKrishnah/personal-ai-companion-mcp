@@ -26,7 +26,12 @@ export default function RootLayout() {
           const status = response.actionIdentifier === 'DECLINE_VOICE_CALL' ? 'declined' : 'accepted';
           await respondToVoiceCall(sessionId, status);
           if (status === 'accepted') {
-            router.push((`/voice-call/${encodeURIComponent(sessionId)}`) as any);
+            // The accepted-call route starts Gemini Live automatically; no second
+            // "Connect audio" tap is required after answering the notification.
+            router.push({
+              pathname: '/voice-call/[sessionId]',
+              params: { sessionId, autoConnect: '1' },
+            });
           }
         } catch (error) {
           Alert.alert('Voice call', error instanceof Error ? error.message : 'Unable to process this call.');

@@ -1,14 +1,15 @@
 import messaging from '@react-native-firebase/messaging';
 import notifee from '@notifee/react-native';
+import Config from 'react-native-config';
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
 
-const ADMIN_API_URL = process.env.EXPO_PUBLIC_COMPANION_API_URL?.replace(/\/$/, '');
+const ADMIN_API_URL = Config.COMPANION_API_URL?.replace(/\/$/, '');
 
 export async function registerPushDevice(): Promise<void> {
   if (Platform.OS !== 'android' && Platform.OS !== 'ios') return;
   if (!ADMIN_API_URL) {
-    console.warn('Push registration skipped: EXPO_PUBLIC_COMPANION_API_URL is not configured.');
+    console.warn('Push registration skipped: COMPANION_API_URL is not configured.');
     return;
   }
 

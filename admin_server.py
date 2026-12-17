@@ -116,33 +116,6 @@ _jwks = (
 
 app = FastAPI(title="Personal AI Companion Admin API", version="1.0.0")
 
-@app.get("/api/admin/diagnostics/fcm")
-def fcm_diagnostic(admin=Depends(current_admin)):
-    """Verify configured Firebase service-account credentials without exposing secrets."""
-    if not os.getenv("FCM_SERVICE_ACCOUNT_JSON", "").strip():
-        return {
-            "configured": False,
-            "authenticated": False,
-            "message": "FCM_SERVICE_ACCOUNT_JSON is not configured",
-        }
-    try:
-        project_id, access_token = _get_fcm_access_token()
-        return {
-            "configured": True,
-            "authenticated": bool(access_token),
-            "project_id": project_id,
-            "message": "Firebase service-account credentials loaded and OAuth token obtained",
-            "note": "This verifies Google OAuth authentication, not end-to-end FCM delivery or Android receipt.",
-        }
-    except Exception:
-        # Do not return exception text: credential/parser errors may contain sensitive context.
-        return {
-            "configured": True,
-            "authenticated": False,
-            "message": "Firebase credentials could not be validated. Check the Render environment variable and service-account permissions.",
-        }
-
-
 @app.get("/api/version")
 def api_version():
     """Public deployment diagnostic; exposes no secrets or user data."""
@@ -189,6 +162,34 @@ async def current_admin(user=Depends(authenticated_user)) -> dict[str, str]:
     if user["user_id"] not in ADMIN_IDS:
         raise HTTPException(403, "This account is not an authorized administrator")
     return user
+
+
+@app.get("/api/admin/diagnostics/fcm")
+def fcm_diagnostic(admin=Depends(current_admin)):
+    """Verify configured Firebase service-account credentials without exposing secrets."""
+    if not os.getenv("FCM_SERVICE_ACCOUNT_JSON", "").strip():
+        return {
+            "configured": False,
+            "authenticated": False,
+            "message": "FCM_SERVICE_ACCOUNT_JSON is not configured",
+        }
+    try:
+        project_id, access_token = _get_fcm_access_token()
+        return {
+            "configured": True,
+            "authenticated": bool(access_token),
+            "project_id": project_id,
+            "message": "Firebase service-account credentials loaded and OAuth token obtained",
+            "note": "This verifies Google OAuth authentication, not end-to-end FCM delivery or Android receipt.",
+        }
+    except Exception:
+        # Do not return exception text: credential/parser errors may contain sensitive context.
+        return {
+            "configured": True,
+            "authenticated": False,
+            "message": "Firebase credentials could not be validated. Check the Render environment variable and service-account permissions.",
+        }
+
 
 
 class DeviceRegistration(BaseModel):

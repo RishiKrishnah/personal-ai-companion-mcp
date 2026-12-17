@@ -12,23 +12,43 @@ export async function registerPushDevice(): Promise<void> {
     return;
   }
 
-  const projectId =
-    Constants.easConfig?.projectId ??
-    Constants.expoConfig?.extra?.eas?.projectId;
-
-  if (!projectId) {
-    console.warn('Push registration skipped: EAS projectId is missing. Run eas init and configure extra.eas.projectId.');
-    return;
-  }
-
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.access_token) return;
 
   const permission = await Notifications.getPermissionsAsync();
   if (!permission.granted) return;
 
+  let expoPushToken: string | null = null;
+  let fcmToken: string | null = null;
+
+  // Native Android FCM token is used for direct Firebase HTTP v1 delivery.
+  if (Platform.OS === 'android') {
+    try {
+      const nativeToken = await Notifications.getDevicePushTokenAsync();
+      if (typeof nativeToken.data === 'string') fcmToken = nativeToken.data;
+    } catch (error) {
+      console.warn('Native FCM token retrieval failed:', error);
+    }
+  }
+
+  // Keep Expo push registration as a backwards-compatible fallback.
+  const projectId =
+    Constants.easConfig?.projectId ??
+    Constants.expoConfig?.extra?.eas?.projectId;
+  if (projectId) {
+    try {
+      expoPushToken = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    } catch (error) {
+      console.warn('Expo push token retrieval failed:', error);
+    }
+  }
+
+  if (!expoPushToken && !fcmToken) {
+    console.warn('Push registration skipped: no Expo or native FCM token could be obtained.');
+    return;
+  }
+
   try {
-    const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
     const response = await fetch(`${ADMIN_API_URL}/api/device/register`, {
       method: 'POST',
       headers: {
@@ -36,7 +56,8 @@ export async function registerPushDevice(): Promise<void> {
         Authorization: `Bearer ${session.access_token}`,
       },
       body: JSON.stringify({
-        expo_push_token: token,
+        ...(expoPushToken ? { expo_push_token: expoPushToken } : {}),
+        ...(fcmToken ? { fcm_token: fcmToken } : {}),
         device_name: 'Personal AI Companion Android device',
         platform: Platform.OS,
         notifications_enabled: true,
@@ -47,7 +68,10 @@ export async function registerPushDevice(): Promise<void> {
       const message = await response.text();
       throw new Error(`Device registration failed (${response.status}): ${message}`);
     }
-    console.info('Push device registered with Personal AI Companion.');
+    console.info('Push device registered with Personal AI Companion.', {
+      expo: Boolean(expoPushToken),
+      fcm: Boolean(fcmToken),
+    });
   } catch (error) {
     console.warn('Push device registration failed:', error);
   }

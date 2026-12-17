@@ -145,6 +145,7 @@ export default function VoiceCallScreen() {
       connectionRef.current = connection;
       await connection.connect(credential);
     } catch (e) {
+      await AudioManager.setAudioSessionActivity(false);
       await connectionRef.current?.close();
       connectionRef.current = null;
       setConnecting(false);

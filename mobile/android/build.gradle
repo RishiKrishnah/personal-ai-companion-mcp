@@ -1,40 +1,21 @@
-// Top-level build file where you can add configuration options common to all sub-projects/modules.
-
-import com.android.build.api.dsl.LibraryExtension
-
 buildscript {
+  ext {
+    buildToolsVersion = "36.0.0"
+    minSdkVersion = 24
+    compileSdkVersion = 36
+    targetSdkVersion = 36
+    ndkVersion = "27.1.12297006"
+    kotlinVersion = "2.1.20"
+  }
   repositories {
     google()
     mavenCentral()
   }
   dependencies {
-        classpath 'com.google.gms:google-services:4.4.4'
-    classpath('com.android.tools.build:gradle')
-    classpath('com.facebook.react:react-native-gradle-plugin')
-    def kotlinVersion = findProperty('android.kotlinVersion')
-    classpath(kotlinVersion ? "org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion" : 'org.jetbrains.kotlin:kotlin-gradle-plugin')
+    classpath("com.android.tools.build:gradle:8.9.2")
+    classpath("com.facebook.react:react-native-gradle-plugin")
+    classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
+    classpath("com.google.gms:google-services:4.4.4")
   }
 }
-
-allprojects {
-  repositories {
-    google()
-    mavenCentral()
-    maven { url 'https://www.jitpack.io' }
-  }
-}
-
-apply plugin: "expo-root-project"
 apply plugin: "com.facebook.react.rootproject"
-
-if (System.getProperty("os.name").toLowerCase().contains("win")) {
-  def shortCxxRoot = new File(System.getenv("LOCALAPPDATA") ?: System.getProperty("java.io.tmpdir"), "paic-cxx")
-  subprojects { subproject ->
-    subproject.plugins.withId("com.android.library") {
-      subproject.extensions.configure(LibraryExtension) { LibraryExtension androidExt ->
-        androidExt.defaultConfig.externalNativeBuild.cmake.arguments("-DCMAKE_OBJECT_PATH_MAX=250")
-        androidExt.externalNativeBuild.cmake.buildStagingDirectory = new File(shortCxxRoot, subproject.name)
-      }
-    }
-  }
-}

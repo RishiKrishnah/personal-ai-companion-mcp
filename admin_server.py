@@ -28,6 +28,86 @@ SUPABASE_ISSUER = os.getenv("COMPANION_SUPABASE_ISSUER", f"{SUPABASE_URL}/auth/v
 SUPABASE_PUBLISHABLE_KEY = os.getenv("COMPANION_SUPABASE_PUBLISHABLE_KEY", "")
 ADMIN_IDS = {v.strip() for v in os.getenv("COMPANION_ADMIN_USER_IDS", "").split(",") if v.strip()}
 EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send"
+
+_fcm_credentials = None
+_fcm_project_id = None
+
+
+def _get_fcm_access_token() -> tuple[str, str]:
+    """Load Firebase Admin credentials from Render and return (project_id, OAuth token)."""
+    global _fcm_credentials, _fcm_project_id
+    raw = os.getenv("FCM_SERVICE_ACCOUNT_JSON", "").strip()
+    if not raw:
+        raise RuntimeError("FCM_SERVICE_ACCOUNT_JSON is not configured")
+    try:
+        from google.oauth2 import service_account
+        from google.auth.transport.requests import Request
+
+        info = json.loads(raw)
+        if not isinstance(info, dict) or info.get("type") != "service_account":
+            raise ValueError("Expected a Firebase service-account JSON object")
+        if _fcm_credentials is None:
+            _fcm_credentials = service_account.Credentials.from_service_account_info(
+                info,
+                scopes=["https://www.googleapis.com/auth/firebase.messaging"],
+            )
+            _fcm_project_id = info.get("project_id")
+        if not _fcm_project_id:
+            raise ValueError("Service account is missing project_id")
+        if not _fcm_credentials.valid:
+            _fcm_credentials.refresh(Request())
+        return _fcm_project_id, _fcm_credentials.token
+    except Exception as exc:
+        raise RuntimeError(f"Firebase Admin credential setup failed: {exc}") from exc
+
+
+def _send_fcm_voice_call_push(
+    token: str, session_id: str, title: str, mode: str
+) -> dict[str, Any]:
+    """Send a high-priority data+notification message through FCM HTTP v1."""
+    try:
+        project_id, access_token = _get_fcm_access_token()
+        is_automatic = mode in {"automatic", "both"}
+        message = {
+            "message": {
+                "token": token,
+                "notification": {
+                    "title": "Incoming companion call" if is_automatic else "Reminder from your companion",
+                    "body": title if is_automatic else f"Tap Call to talk about: {title}",
+                },
+                "data": {
+                    "type": "voice_call",
+                    "session_id": str(session_id),
+                    "incoming_mode": str(mode),
+                },
+                "android": {
+                    "priority": "HIGH",
+                    "notification": {
+                        "channel_id": "deadline-alerts",
+                        "sound": "default",
+                    },
+                },
+            }
+        }
+        response = httpx.post(
+            f"https://fcm.googleapis.com/v1/projects/{project_id}/messages:send",
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+            },
+            json=message,
+            timeout=20,
+        )
+        response.raise_for_status()
+        return {
+            "status": "sent",
+            "provider": "fcm",
+            "message": response.json().get("name"),
+        }
+    except Exception as exc:
+        return {"status": "failed", "provider": "fcm", "error": str(exc)[:400]}
+
+
 _jwks = (
     PyJWKClient(f"{SUPABASE_ISSUER}/.well-known/jwks.json", cache_keys=True, lifespan=300)
     if SUPABASE_ISSUER
@@ -85,7 +165,9 @@ async def current_admin(user=Depends(authenticated_user)) -> dict[str, str]:
 
 
 class DeviceRegistration(BaseModel):
-    expo_push_token: str = Field(min_length=10, max_length=512)
+    # Preserve Expo compatibility while accepting native FCM registration.
+    expo_push_token: str | None = Field(default=None, min_length=10, max_length=512)
+    fcm_token: str | None = Field(default=None, min_length=10, max_length=4096)
     device_name: str = Field(default="Android device", max_length=120)
     platform: str = Field(default="android", max_length=30)
     notifications_enabled: bool = True
@@ -93,16 +175,20 @@ class DeviceRegistration(BaseModel):
 
 @app.post("/api/device/register")
 def register_device(body: DeviceRegistration, user=Depends(authenticated_user)):
+    if not body.expo_push_token and not body.fcm_token:
+        raise HTTPException(422, "At least one push token (expo_push_token or fcm_token) is required")
     payload = {
-        **body.model_dump(),
+        **body.model_dump(exclude_none=True),
         "user_id": user["user_id"],
         "active": True,
         "last_seen_at": datetime.now(timezone.utc).isoformat(),
     }
+    # The partial unique index supports FCM-only devices; Expo remains backwards-compatible.
+    conflict_target = "user_id,expo_push_token" if body.expo_push_token else "user_id,fcm_token"
     rows = db(
         "POST",
         "companion_devices",
-        params={"on_conflict": "user_id,expo_push_token"},
+        params={"on_conflict": conflict_target},
         payload=payload,
         prefer="resolution=merge-duplicates,return=representation",
     )
@@ -852,13 +938,16 @@ def create_test_voice_call(user=Depends(authenticated_user)):
         "GET",
         "companion_devices",
         params={
-            "select": "id,expo_push_token",
+            "select": "id,expo_push_token,fcm_token",
             "user_id": f"eq.{user_id}",
             "active": "eq.true",
             "notifications_enabled": "eq.true",
         },
     )
-    devices = [device for device in devices if device.get("expo_push_token")]
+    devices = [
+        device for device in devices
+        if device.get("fcm_token") or device.get("expo_push_token")
+    ]
     if not devices:
         raise HTTPException(
             409,
@@ -898,9 +987,20 @@ def create_test_voice_call(user=Depends(authenticated_user)):
 
     results = []
     for device in devices:
-        outcome = _send_voice_call_push(
-            device["expo_push_token"], session_id, "Personal AI Companion test call", mode
-        )
+        outcome = None
+        if device.get("fcm_token"):
+            outcome = _send_fcm_voice_call_push(
+                device["fcm_token"], session_id, "Personal AI Companion test call", mode
+            )
+        if (
+            (not outcome or outcome.get("status") != "sent")
+            and device.get("expo_push_token")
+        ):
+            outcome = _send_voice_call_push(
+                device["expo_push_token"], session_id, "Personal AI Companion test call", mode
+            )
+        if outcome is None:
+            continue
         results.append({"device_id": device["id"], **outcome})
         db(
             "POST",
@@ -913,8 +1013,8 @@ def create_test_voice_call(user=Depends(authenticated_user)):
             },
         )
 
-    accepted_by_expo = sum(item["status"] == "sent" for item in results)
-    if accepted_by_expo == 0:
+    accepted_by_provider = sum(item["status"] == "sent" for item in results)
+    if accepted_by_provider == 0:
         db(
             "PATCH",
             "voice_call_sessions",
@@ -932,14 +1032,14 @@ def create_test_voice_call(user=Depends(authenticated_user)):
         )
         raise HTTPException(
             502,
-            "Expo did not accept the test-call notification. Check device registration and push credentials.",
+            "Neither FCM nor Expo accepted the test-call notification. Check device registration and push credentials.",
         )
 
     return {
         "session_id": session_id,
         "status": "ringing",
         "devices_targeted": len(devices),
-        "notifications_accepted_by_expo": accepted_by_expo,
+        "notifications_accepted_by_provider": accepted_by_provider,
         "results": results,
         "note": "Expo acceptance is not proof of device delivery. Accept the incoming notification in the app, then connect audio.",
     }
@@ -1047,7 +1147,7 @@ def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=
             "GET",
             "companion_devices",
             params={
-                "select": "id,expo_push_token",
+                "select": "id,expo_push_token,fcm_token",
                 "user_id": f"eq.{user_id}",
                 "active": "eq.true",
                 "notifications_enabled": "eq.true",
@@ -1055,23 +1155,38 @@ def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=
         )
         sent = 0
         for device in devices:
-            token = device.get("expo_push_token")
-            if not token:
-                continue
-            outcome = _send_voice_call_push(token, call_session["id"], reminder["title"], mode)
-            db(
-                "POST",
-                "push_deliveries",
-                payload={
-                    "user_id": user_id,
-                    "device_id": device["id"],
-                    "reminder_id": reminder["id"],
-                    "provider": "expo",
-                    "status": outcome["status"],
-                    "provider_response": outcome,
-                },
-            )
-            sent += outcome["status"] == "sent"
+            outcomes = []
+            if device.get("fcm_token"):
+                outcomes.append(
+                    _send_fcm_voice_call_push(
+                        device["fcm_token"], call_session["id"], reminder["title"], mode
+                    )
+                )
+            # Expo is a fallback, preventing duplicate alerts when FCM succeeds.
+            if (
+                device.get("expo_push_token")
+                and not any(item.get("status") == "sent" for item in outcomes)
+            ):
+                outcomes.append(
+                    _send_voice_call_push(
+                        device["expo_push_token"], call_session["id"], reminder["title"], mode
+                    )
+                )
+            for outcome in outcomes:
+                provider = outcome.get("provider", "expo")
+                db(
+                    "POST",
+                    "push_deliveries",
+                    payload={
+                        "user_id": user_id,
+                        "device_id": device["id"],
+                        "reminder_id": reminder["id"],
+                        "provider": provider,
+                        "status": outcome["status"],
+                        "provider_response": outcome,
+                    },
+                )
+                sent += outcome["status"] == "sent"
         results.append(
             {
                 "reminder_id": reminder["id"],

@@ -713,7 +713,8 @@ def create_gemini_live_credential(session_id: str, voice_name: str = "Aoede", us
         response = httpx.post(
             "https://generativelanguage.googleapis.com/v1alpha/auth_tokens",
             headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-            json=token_payload,
+            # v1alpha CreateAuthTokenRequest wraps the token resource in `authToken`.
+            json={"authToken": token_payload},
             timeout=20,
         )
         response.raise_for_status()

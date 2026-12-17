@@ -692,29 +692,25 @@ def create_gemini_live_credential(session_id: str, voice_name: str = "Aoede", us
     now = datetime.now(timezone.utc)
     expires = (now + timedelta(minutes=5)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
-    # Ephemeral tokens must use the v1alpha Live constrained API. Lock only
-    # the model, response modality, and server-owned system instruction. Do NOT
-    # lock speechConfig here: the mobile client must supply the selected voice
-    # in its first WebSocket setup message for per-session voice selection.
+    # Gemini Developer API v1alpha CreateAuthToken accepts the Live setup
+    # through bidiGenerateContentSetup. The SDK maps liveConnectConstraints
+    # into this wire shape and maps lockAdditionalFields to fieldMask.
     token_payload = {
         "uses": 1,
         "expireTime": expires,
-        "liveConnectConstraints": {
+        "bidiGenerateContentSetup": {
             "model": f"models/{model}",
-            "config": {
-                "responseModalities": ["AUDIO"],
-                "systemInstruction": {"parts": [{"text": instructions}]},
-            },
+            "generationConfig": {"responseModalities": ["AUDIO"]},
+            "systemInstruction": {"parts": [{"text": instructions}]},
         },
-        "lockAdditionalFields": [],
+        "fieldMask": "model,generationConfig.responseModalities,systemInstruction",
     }
 
     try:
         response = httpx.post(
             "https://generativelanguage.googleapis.com/v1alpha/auth_tokens",
             headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
-            # v1alpha CreateAuthTokenRequest wraps the token resource in `authToken`.
-            json={"authToken": token_payload},
+            json=token_payload,
             timeout=20,
         )
         response.raise_for_status()

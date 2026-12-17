@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { NavigationContainer, createNavigationContainerRef, LinkingOptions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import notifee, { EventType } from '@notifee/react-native';
+import messaging from '@react-native-firebase/messaging';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import HomeScreen from './app/index';
 import NewReminderScreen from './app/new-reminder';
@@ -9,6 +10,7 @@ import VoiceCallScreen from './app/voice-call/[sessionId]';
 import { supabase } from './lib/supabase';
 import { cancelReminderAlerts } from './lib/reminder-notifications';
 import { respondToVoiceCall } from './lib/voice-calls';
+import { registerPushDevice } from './lib/push-registration';
 
 export type RootStackParamList = {
   Home: undefined;
@@ -27,7 +29,10 @@ const linking: LinkingOptions<RootStackParamList> = {
       NewReminder: 'new-reminder',
       VoiceCall: {
         path: 'voice-call/:sessionId',
-        parse: { sessionId: (value: string) => value, callAction: (value: string) => value as 'accept' | 'decline' },
+        parse: {
+          sessionId: (value: string) => value,
+          callAction: (value: string) => value as 'accept' | 'decline',
+        },
       },
     },
   },
@@ -35,7 +40,11 @@ const linking: LinkingOptions<RootStackParamList> = {
 
 export default function App() {
   useEffect(() => {
-    const unsubscribe = notifee.onForegroundEvent(async ({ type, detail }) => {
+    const unsubscribeTokenRefresh = messaging().onTokenRefresh(() => {
+      void registerPushDevice();
+    });
+
+    const unsubscribeNotifications = notifee.onForegroundEvent(async ({ type, detail }) => {
       if (type !== EventType.ACTION_PRESS) return;
       const reminderId = detail.notification?.data?.reminderId;
       if (typeof reminderId === 'string' && detail.pressAction?.id === 'complete') {
@@ -48,14 +57,17 @@ export default function App() {
       }
       const sessionId = detail.notification?.data?.session_id;
       if (typeof sessionId === 'string' && detail.pressAction?.id === 'answer') {
-        await respondToVoiceCall(sessionId, 'accepted');
         if (navigationRef.isReady()) navigationRef.navigate('VoiceCall', { sessionId, callAction: 'accept' });
       }
       if (typeof sessionId === 'string' && detail.pressAction?.id === 'decline') {
         await respondToVoiceCall(sessionId, 'declined');
       }
     });
-    return unsubscribe;
+
+    return () => {
+      unsubscribeTokenRefresh();
+      unsubscribeNotifications();
+    };
   }, []);
 
   return (

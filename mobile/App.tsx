@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
-import { NavigationContainer, createNavigationContainerRef, LinkingOptions } from '@react-navigation/native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
+import type { LinkingOptions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import notifee, { EventType } from '@notifee/react-native';
 import messaging from '@react-native-firebase/messaging';

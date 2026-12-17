@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useAudioStream, requestRecordingPermissionsAsync } from 'expo-audio';
-import Constants from 'expo-constants';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useNavigation, useRoute } from '@react-navigation/native';
+import { AudioManager, AudioRecorder } from 'react-native-audio-api';
 import {
   endVoiceCall,
   getGeminiLiveCredential,
@@ -13,9 +12,9 @@ import {
 import type { GeminiLiveConnection as GeminiLiveConnectionType } from '../../lib/gemini-live-audio';
 
 export default function VoiceCallScreen() {
-  const isExpoGo = Constants.executionEnvironment === 'storeClient';
-  const { sessionId, callAction } = useLocalSearchParams<{ sessionId: string; callAction?: string }>();
-  const router = useRouter();
+  const route = useRoute<any>();
+  const navigation = useNavigation<any>();
+  const { sessionId, callAction } = route.params as { sessionId: string; callAction?: string };
   const [call, setCall] = useState<VoiceCallSession | null>(null);
   const [loading, setLoading] = useState(true);
   const [connecting, setConnecting] = useState(false);
@@ -39,16 +38,32 @@ export default function VoiceCallScreen() {
     { name: 'Charon', style: 'Informative · measured' },
     { name: 'Fenrir', style: 'Excitable · lively' }
   ];
-  const onMicrophoneBuffer = useCallback((buffer: { data: ArrayBuffer; sampleRate: number }) => {
-    connectionRef.current?.sendMicrophoneBuffer(buffer.data, buffer.sampleRate);
-  }, []);
+  const audioRecorderRef = useRef(new AudioRecorder({
+    androidInputPreset: 'voiceCommunication',
+    iosVoiceProcessing: true,
+  }));
 
-  const audioStream = useAudioStream({
-    sampleRate: 16000,
-    channels: 1,
-    encoding: 'int16',
-    onBuffer: onMicrophoneBuffer
-  });
+  useEffect(() => {
+    const recorder = audioRecorderRef.current;
+    recorder.onAudioReady(
+      { sampleRate: 16000, bufferLength: 1600, channelCount: 1 },
+      ({ buffer, numFrames }) => {
+        const samples = buffer.getChannelData(0);
+        const pcm = new Int16Array(numFrames);
+        for (let i = 0; i < numFrames; i += 1) {
+          const sample = Math.max(-1, Math.min(1, samples[i] ?? 0));
+          pcm[i] = sample < 0 ? sample * 32768 : sample * 32767;
+        }
+        connectionRef.current?.sendMicrophoneBuffer(pcm.buffer, 16000);
+      }
+    );
+    return () => {
+      recorder.clearOnAudioReady();
+      if (recorder.isRecording()) {
+        void recorder.stop().then(() => AudioManager.setAudioSessionActivity(false));
+      }
+    };
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -62,7 +77,7 @@ export default function VoiceCallScreen() {
         }
         if (callAction === 'decline') {
           await respondToVoiceCall(sessionId, 'declined');
-          router.replace('/');
+          navigation.replace('Home');
           return;
         }
         if (callAction === 'accept') {
@@ -77,7 +92,8 @@ export default function VoiceCallScreen() {
       .finally(() => { if (mountedRef.current) setLoading(false); });
     return () => {
       mountedRef.current = false;
-      audioStream.stream.stop();
+      if (audioRecorderRef.current.isRecording()) void audioRecorderRef.current.stop();
+      void AudioManager.setAudioSessionActivity(false);
       void connectionRef.current?.close();
       connectionRef.current = null;
     };
@@ -97,16 +113,13 @@ export default function VoiceCallScreen() {
 
   async function connectAudio() {
     const { GeminiLiveConnection } = await import('../../lib/gemini-live-audio');
-    if (isExpoGo) {
-      setError('Gemini Live audio requires an Android development build. Other app features are available in Expo Go.');
-      return;
-    }
     if (!sessionId || connecting || connected) return;
     setConnecting(true);
     setError('');
     try {
-      const permission = await requestRecordingPermissionsAsync();
-      if (!permission.granted) throw new Error('Microphone permission is required for a voice call.');
+      const permission = await AudioManager.requestRecordingPermissions();
+      if (permission !== 'Granted') throw new Error('Microphone permission is required for a voice call.');
+      await AudioManager.setAudioSessionActivity(true);
       const credential = await getGeminiLiveCredential(sessionId, voiceName);
       const connection = new GeminiLiveConnection({
         onStatus: (nextStatus, detail) => {
@@ -121,9 +134,9 @@ export default function VoiceCallScreen() {
           if (mountedRef.current) {
             setConnected(true);
             setConnecting(false);
-            void audioStream.stream.start().catch((e) => {
-              setError(e instanceof Error ? e.message : 'Unable to start microphone capture.');
-            });
+            void audioRecorderRef.current.start().then((result) => {
+              if (result.status === 'error') setError(result.message || 'Unable to start microphone capture.');
+            }).catch((e) => setError(e instanceof Error ? e.message : 'Unable to start microphone capture.'));
           }
         }
       });
@@ -150,11 +163,12 @@ export default function VoiceCallScreen() {
     setEnding(true);
     setStatus('Ending call…');
     try {
-      audioStream.stream.stop();
+      if (audioRecorderRef.current.isRecording()) await audioRecorderRef.current.stop();
+      await AudioManager.setAudioSessionActivity(false);
       await connectionRef.current?.close();
       connectionRef.current = null;
       await endVoiceCall(sessionId);
-      router.replace('/');
+      navigation.replace('Home');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to end the call.');
       setEnding(false);
@@ -278,7 +292,7 @@ export default function VoiceCallScreen() {
           </>
         )}
         {!!error && <Text style={styles.error}>{error}</Text>}
-        {!connected && !isExpoGo && (
+        {!connected && (
           <Pressable disabled={loading || connecting || !call} onPress={connectAudio} style={[styles.connectButton, (loading || connecting || !call) && { opacity: 0.55 }]}>
             <Text style={styles.connectText}>{connecting ? 'Connecting…' : 'Connect audio'}</Text>
           </Pressable>
@@ -286,7 +300,7 @@ export default function VoiceCallScreen() {
         <Pressable disabled={loading || ending || !call} onPress={hangUp} style={[styles.endButton, (loading || ending || !call) && { opacity: 0.55 }]}>
           <Text style={styles.endText}>{ending ? 'Ending…' : 'End call'}</Text>
         </Pressable>
-        <Pressable onPress={() => router.replace('/')}><Text style={styles.back}>Back to reminders</Text></Pressable>
+        <Pressable onPress={() => navigation.replace('Home')}><Text style={styles.back}>Back to reminders</Text></Pressable>
       </ScrollView>
     </SafeAreaView>
   );

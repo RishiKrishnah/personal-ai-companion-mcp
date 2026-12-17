@@ -9,11 +9,12 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import com.google.firebase.messaging.FirebaseMessagingService
+import io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
-class CompanionMessagingService : FirebaseMessagingService() {
+class CompanionMessagingService : ReactNativeFirebaseMessagingService() {
   override fun onMessageReceived(message: RemoteMessage) {
+    super.onMessageReceived(message)
     val data = message.data
     if (data["type"] != "voice_call") return
     val sessionId = data["session_id"] ?: return

@@ -35,6 +35,16 @@ _jwks = (
 )
 
 app = FastAPI(title="Personal AI Companion Admin API", version="1.0.0")
+
+@app.get("/api/version")
+def api_version():
+    """Public deployment diagnostic; exposes no secrets or user data."""
+    return {
+        "service": "personal-ai-companion-admin-api",
+        "git_commit": os.getenv("RENDER_GIT_COMMIT", "unknown"),
+        "token_endpoint_revision": "bidiGenerateContentSetup-fieldMask-v1",
+    }
+
 WEB_DIR = Path(__file__).parent / "admin"
 app.mount("/assets", StaticFiles(directory=WEB_DIR / "assets", check_dir=False), name="assets")
 

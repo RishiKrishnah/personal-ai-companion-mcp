@@ -7,13 +7,14 @@ import {
   endVoiceCall,
   getGeminiLiveCredential,
   getVoiceSessions,
+  respondToVoiceCall,
   type VoiceCallSession
 } from '../../lib/voice-calls';
 import type { GeminiLiveConnection as GeminiLiveConnectionType } from '../../lib/gemini-live-audio';
 
 export default function VoiceCallScreen() {
   const isExpoGo = Constants.executionEnvironment === 'storeClient';
-  const { sessionId } = useLocalSearchParams<{ sessionId: string }>();
+  const { sessionId, callAction } = useLocalSearchParams<{ sessionId: string; callAction?: string }>();
   const router = useRouter();
   const [call, setCall] = useState<VoiceCallSession | null>(null);
   const [loading, setLoading] = useState(true);
@@ -23,6 +24,7 @@ export default function VoiceCallScreen() {
   const [status, setStatus] = useState('Preparing your call…');
   const [transcript, setTranscript] = useState('');
   const [error, setError] = useState('');
+  const [autoConnectRequested, setAutoConnectRequested] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(0.4);
   const [pitchCents, setPitchCents] = useState(-1000);
   const connectionRef = useRef<GeminiLiveConnectionType | null>(null);
@@ -51,10 +53,27 @@ export default function VoiceCallScreen() {
   useEffect(() => {
     mountedRef.current = true;
     getVoiceSessions()
-      .then(({ items }) => {
-        if (mountedRef.current) setCall(items.find((item) => item.id === sessionId) || null);
+      .then(async ({ items }) => {
+        if (!mountedRef.current) return;
+        const incomingCall = items.find((item) => item.id === sessionId) || null;
+        if (!incomingCall) {
+          setCall(null);
+          return;
+        }
+        if (callAction === 'decline') {
+          await respondToVoiceCall(sessionId, 'declined');
+          router.replace('/');
+          return;
+        }
+        if (callAction === 'accept') {
+          await respondToVoiceCall(sessionId, 'accepted');
+          setCall(incomingCall);
+          setAutoConnectRequested(true);
+          return;
+        }
+        setCall(incomingCall);
       })
-      .catch((e) => { if (mountedRef.current) setError(e instanceof Error ? e.message : 'Unable to load this call.'); })
+      .catch((e) => { if (mountedRef.current) setError(e instanceof Error ? e.message : 'Unable to process this incoming call.'); })
       .finally(() => { if (mountedRef.current) setLoading(false); });
     return () => {
       mountedRef.current = false;
@@ -119,6 +138,12 @@ export default function VoiceCallScreen() {
       setError(e instanceof Error ? e.message : 'Unable to connect to Gemini Live.');
     }
   }
+
+  useEffect(() => {
+    if (!autoConnectRequested || !call || loading) return;
+    setAutoConnectRequested(false);
+    void connectAudio();
+  }, [autoConnectRequested, call, loading]);
 
   async function hangUp() {
     if (!sessionId || ending) return;

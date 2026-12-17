@@ -2,6 +2,12 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
+project.ext.envConfigFiles = [
+    debug: ".env",
+    release: ".env"
+]
+apply from: project(':react-native-config').projectDir.getPath() + "/dotenv.gradle"
+
 react {
     entryFile = file("../../index.js")
     autolinkLibrariesWithApp()
@@ -29,6 +35,7 @@ android {
             keyPassword "android"
         }
         release {
+            // Replace with a private release keystore before publishing.
             storeFile file("debug.keystore")
             storePassword "android"
             keyAlias "androiddebugkey"

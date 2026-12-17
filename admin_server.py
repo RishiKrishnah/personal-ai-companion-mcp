@@ -71,21 +71,17 @@ def _send_fcm_voice_call_push(
         message = {
             "message": {
                 "token": token,
-                "notification": {
-                    "title": "Incoming companion call" if is_automatic else "Reminder from your companion",
-                    "body": title if is_automatic else f"Tap Call to talk about: {title}",
-                },
+                # Data-only is required so IncomingCallMessagingService can render
+                # the native full-screen call UI instead of Android auto-rendering a generic push.
                 "data": {
                     "type": "voice_call",
                     "session_id": str(session_id),
                     "incoming_mode": str(mode),
+                    "title": "Incoming companion call" if is_automatic else "Reminder from your companion",
+                    "body": title if is_automatic else f"Tap Call to talk about: {title}",
                 },
                 "android": {
                     "priority": "HIGH",
-                    "notification": {
-                        "channel_id": "deadline-alerts",
-                        "sound": "default",
-                    },
                 },
             }
         }

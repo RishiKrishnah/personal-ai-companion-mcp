@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useColorScheme } from 'react-native';
 import { Alert, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
+import { useNavigation } from '@react-navigation/native';
 import { supabase } from '../lib/supabase';
 import { scheduleReminderAlerts } from '../lib/reminder-notifications';
 
 export default function NewReminderScreen() {
+  const navigation = useNavigation<any>();
   const scheme = useColorScheme();
   const dark = scheme === 'dark';
   const colors = dark ? { bg: '#0d1422', text: '#eef3ff', muted: '#a0aec5', border: '#2b3a52', card: '#172235', accent: '#8aa8ff' } : { bg: '#f4f6fb', text: '#172033', muted: '#65718a', border: '#dce2ed', card: '#ffffff', accent: '#315fce' };
@@ -29,7 +30,7 @@ export default function NewReminderScreen() {
       if (error) return Alert.alert('Could not save reminder', error.message);
       await scheduleReminderAlerts(data);
       Alert.alert('Saved', 'Your reminder is synced and its deadline alerts are scheduled.');
-      router.back();
+      navigation.goBack();
     } catch (error) {
       Alert.alert('Could not save reminder', error instanceof Error ? error.message : 'Unexpected error.');
     } finally { setBusy(false); }

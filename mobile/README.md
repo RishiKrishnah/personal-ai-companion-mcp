@@ -16,21 +16,23 @@ Bare React Native Android application. Expo is not part of the runtime, navigati
 1. Install Node.js LTS, Android Studio, Android SDK, and JDK 17.
 2. Copy `.env.example` to `.env`.
 3. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `COMPANION_API_URL`. Never put a Supabase service-role key or Gemini API key in the mobile app.
-4. Install dependencies:
+4. Install dependencies (the `postinstall` script applies the tested Windows CMake object-path workaround for `react-native-audio-api`):
 
 ```powershell
 cd mobile
 npm install
 ```
 
-5. Connect an Android device with USB debugging enabled, or start an emulator.
-6. Start Metro in one terminal:
+5. Open `mobile/android` in Android Studio if you want to use the native Gradle project directly. The debug build uses the standard per-user Android debug keystore at `%USERPROFILE%\\.android\\debug.keystore`; do not commit a keystore to Git.
+
+6. Connect an Android device with USB debugging enabled, or start an emulator.
+7. Start Metro in one terminal:
 
 ```powershell
 npm start
 ```
 
-7. Build and install the debug app in another terminal:
+8. Build and install the debug app in another terminal:
 
 ```powershell
 npm run android

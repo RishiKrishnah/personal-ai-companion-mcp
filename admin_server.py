@@ -64,28 +64,23 @@ def _get_fcm_access_token() -> tuple[str, str]:
 def _send_fcm_voice_call_push(
     token: str, session_id: str, title: str, mode: str
 ) -> dict[str, Any]:
-    """Send a high-priority data+notification message through FCM HTTP v1."""
+    """Send a high-priority data-only message for native incoming-call handling."""
     try:
         project_id, access_token = _get_fcm_access_token()
         is_automatic = mode in {"automatic", "both"}
         message = {
             "message": {
                 "token": token,
-                "notification": {
-                    "title": "Incoming companion call" if is_automatic else "Reminder from your companion",
-                    "body": title if is_automatic else f"Tap Call to talk about: {title}",
-                },
+                # Data-only high-priority delivery is required so the native Android
+                # FirebaseMessagingService can render the full-screen call UI.
                 "data": {
                     "type": "voice_call",
                     "session_id": str(session_id),
                     "incoming_mode": str(mode),
+                    "title": str(title),
                 },
                 "android": {
                     "priority": "HIGH",
-                    "notification": {
-                        "channel_id": "deadline-alerts",
-                        "sound": "default",
-                    },
                 },
             }
         }

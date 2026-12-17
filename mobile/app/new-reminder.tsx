@@ -37,7 +37,7 @@ export default function NewReminderScreen() {
   }
 
   return <SafeAreaView style={[st.safe, { backgroundColor: colors.bg }]}><View style={st.container}>
-    <Pressable onPress={() => router.back()}><Text style={[st.back, { color: colors.accent }]}>‹ Back</Text></Pressable>
+    <Pressable onPress={() => navigation.goBack()}><Text style={[st.back, { color: colors.accent }]}>‹ Back</Text></Pressable>
     <Text style={[st.heading, { color: colors.text }]}>New reminder</Text>
     <Text style={[st.label, { color: colors.text }]}>What should I remind you about?</Text>
     <TextInput value={title} onChangeText={setTitle} placeholder="e.g. Submit project report" placeholderTextColor={colors.muted} style={[st.input, { color: colors.text, backgroundColor: colors.card, borderColor: colors.border }]} />

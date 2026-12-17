@@ -59,7 +59,13 @@ class CompanionMessagingService : FirebaseMessagingService() {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
 
-    val notification = Notification.Builder(this, channelId)
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      Notification.Builder(this, channelId)
+    } else {
+      @Suppress("DEPRECATION")
+      Notification.Builder(this)
+    }
+    val notification = builder
       .setSmallIcon(R.mipmap.ic_launcher)
       .setContentTitle("Incoming call")
       .setContentText(title)

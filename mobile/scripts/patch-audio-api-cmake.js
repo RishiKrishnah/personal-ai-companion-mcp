@@ -16,7 +16,7 @@ if (!fs.existsSync(buildGradle)) {
 }
 
 let source = fs.readFileSync(buildGradle, 'utf8');
-if (source.includes('-DCMAKE_OBJECT_PATH_MAX=200')) {
+if (source.includes('-DCMAKE_OBJECT_PATH_MAX=250')) {
   console.log('[postinstall] react-native-audio-api CMake object path limit already configured.');
   process.exit(0);
 }
@@ -29,7 +29,7 @@ if (!source.includes(anchor)) {
 
 source = source.replace(
   anchor,
-  anchor + '\n          "-DCMAKE_OBJECT_PATH_MAX=200",',
+  anchor + '\n          "-DCMAKE_OBJECT_PATH_MAX=250",',
 );
 fs.writeFileSync(buildGradle, source, 'utf8');
-console.log('[postinstall] Applied react-native-audio-api CMake object path workaround (200 characters).');
+console.log('[postinstall] Applied react-native-audio-api CMake object path workaround (250 characters).');

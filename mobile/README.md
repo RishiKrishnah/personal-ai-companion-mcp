@@ -1,61 +1,74 @@
-# Personal AI Companion — Android
+# Personal AI Companion — React Native CLI
 
-Expo + React Native app using the existing Supabase project. Package: `com.personalai.companion`.
+Bare React Native Android application. Expo is not part of the runtime, navigation, notifications, audio capture, or Android build system.
 
-## Configure
+- Android application ID: `com.personalai.companion`
+- React Native: `0.88.1`
+- Navigation: React Navigation native stack
+- Authentication/data: Supabase
+- Push delivery: Firebase Cloud Messaging
+- Local notifications: Notifee
+- Live audio: `react-native-audio-api`
+- Android incoming-call UI: native Kotlin activity + Firebase messaging service
 
-1. Copy `.env.example` to `.env`.
-2. Set `EXPO_PUBLIC_SUPABASE_URL` and the Supabase **publishable** key. Never use the service-role key in the app.
-3. Install dependencies with `npm install`.
+## Local setup
 
-## Run
+1. Install Node.js LTS, Android Studio, Android SDK, and JDK 17.
+2. Copy `.env.example` to `.env`.
+3. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and `COMPANION_API_URL`. Never put a Supabase service-role key or Gemini API key in the mobile app.
+4. Install dependencies (the `postinstall` script applies the tested Windows CMake object-path workaround for `react-native-audio-api`):
 
-```bash
+```powershell
+cd mobile
 npm install
-npx expo start
 ```
 
-## Build an installable APK
+5. Open `mobile/android` in Android Studio if you want to use the native Gradle project directly. The debug build uses the standard per-user Android debug keystore at `%USERPROFILE%\\.android\\debug.keystore`; do not commit a keystore to Git.
 
-Install EAS CLI, sign in to Expo, and configure the project once:
+6. Connect an Android device with USB debugging enabled, or start an emulator.
+7. Start Metro in one terminal:
 
-```bash
-npm install -g eas-cli
-eas login
-eas build:configure
-eas build --platform android --profile preview
+```powershell
+npm start
 ```
 
-The preview profile is configured to produce an APK. Set the two public Supabase environment variables in your local environment or EAS project environment before building.
+8. Build and install the debug app in another terminal:
 
-## Current Phase 1–2 scope
-
-- Email/password Supabase Auth
-- Persistent auth session
-- Shared reminder list and create/complete actions
-- System, light and dark theme selection
-- RLS-enforced user ownership
-
-Push notifications, background dispatch, recurring reminders and phone-call execution are not included in Phase 1–2.
-
-
-## Gemini Live in-app voice calls
-
-The voice-call client uses Gemini Live over a secure, short-lived, one-use credential minted by the admin API. The long-lived Gemini API key must remain on the admin Render service.
-
-Native audio dependencies:
-- `expo-audio` captures mono PCM microphone buffers.
-- `react-native-audio-api` queues 24 kHz PCM playback through the device audio output.
-- The Expo config plugins add microphone and audio foreground-service permissions.
-
-After pulling the voice-audio branch, install the dependencies and regenerate the native development build:
-
-```bash
-npm install
-npx expo prebuild --clean
-npx expo run:android
+```powershell
+npm run android
 ```
 
-A new native build is mandatory; Expo Go cannot load `react-native-audio-api`. Test on a physical Android device with microphone permission granted. Configure `GEMINI_API_KEY` only in the admin Render service and ensure the server model is enabled for that key.
+## Build APK
 
-The initial audio client streams 16 kHz mono PCM to Gemini Live and queues 24 kHz mono PCM responses. It does not yet provide Android Telecom full-screen incoming-call UI, guaranteed background ringing, or Gemini function calling for completing/postponing reminders. Do not treat an Expo push delivery ticket as proof that the device displayed the incoming call.
+Debug APK:
+
+```powershell
+cd android
+.\gradlew.bat assembleDebug
+```
+
+Output: `android/app/build/outputs/apk/debug/app-debug.apk`.
+
+Release APK (the current signing config is a development placeholder; configure a private release keystore before distributing):
+
+```powershell
+.\gradlew.bat assembleRelease
+```
+
+Output: `android/app/build/outputs/apk/release/app-release.apk`.
+
+## Firebase
+
+The Firebase Android configuration is in `android/app/google-services.json` and is tied to package `com.personalai.companion`. The server-side Firebase service-account credential remains on the Render admin API. The app obtains its FCM registration token and registers it with the admin API after sign-in.
+
+## Voice calls
+
+Gemini Live uses a short-lived credential from the admin API. The long-lived Gemini API key must remain on the server. `AudioRecorder` captures 16 kHz mono PCM, and `AudioContext` handles 24 kHz playback. Android microphone permissions and foreground-service declarations are maintained directly in the manifest.
+
+Full-screen incoming-call UI is a native Android implementation. Android 14+ and newer may restrict full-screen intent access based on OS policy and user settings. Telecom/ConnectionService integration and robust background call lifecycle handling still require separate implementation and physical-device testing.
+
+## Important
+
+- Do not run Expo commands such as `expo prebuild`, `expo run:android`, or EAS Build.
+- After dependency changes, run `npm install`, not `npm ci`, until the package lock has been regenerated and committed.
+- Test push receipt, lock-screen incoming UI, answer/decline, microphone capture, speaker routing, and call termination on the physical Android device.

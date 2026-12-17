@@ -26,26 +26,26 @@ if (source.includes('ANDROID_CPP_SOURCES_ABS') && source.includes('file(RELATIVE
 }
 
 const oldGlobs =
-  'file(GLOB_RECURSE ANDROID_CPP_SOURCES CONFIGURE_DEPENDS "\${ANDROID_CPP_DIR}/audioapi/*.cpp")\\n' +
+  'file(GLOB_RECURSE ANDROID_CPP_SOURCES CONFIGURE_DEPENDS "\${ANDROID_CPP_DIR}/audioapi/*.cpp")\n' +
   'file(GLOB_RECURSE COMMON_CPP_SOURCES CONFIGURE_DEPENDS "\${COMMON_CPP_DIR}/audioapi/*.cpp" "\${COMMON_CPP_DIR}/audioapi/*.c")';
 
 const relativeGlobs =
-  'file(GLOB_RECURSE ANDROID_CPP_SOURCES_ABS CONFIGURE_DEPENDS "\${ANDROID_CPP_DIR}/audioapi/*.cpp")\\n' +
-  'file(GLOB_RECURSE COMMON_CPP_SOURCES_ABS CONFIGURE_DEPENDS "\${COMMON_CPP_DIR}/audioapi/*.cpp" "\${COMMON_CPP_DIR}/audioapi/*.c")\\n' +
-  'file(GLOB_RECURSE DSP_CPP_SOURCES_ABS CONFIGURE_DEPENDS "\${COMMON_CPP_DIR}/audioapi/dsp/*.cpp")\\n\\n' +
-  '# Convert absolute Windows source paths to relative paths so Ninja never\\n' +
-  '# creates object directories containing a drive-letter segment such as C_/.\\n' +
-  'foreach(src IN LISTS ANDROID_CPP_SOURCES_ABS)\\n' +
-  '  file(RELATIVE_PATH rel_src "\${CMAKE_CURRENT_SOURCE_DIR}" "\${src}")\\n' +
-  '  list(APPEND ANDROID_CPP_SOURCES "\${rel_src}")\\n' +
-  'endforeach()\\n' +
-  'foreach(src IN LISTS COMMON_CPP_SOURCES_ABS)\\n' +
-  '  file(RELATIVE_PATH rel_src "\${CMAKE_CURRENT_SOURCE_DIR}" "\${src}")\\n' +
-  '  list(APPEND COMMON_CPP_SOURCES "\${rel_src}")\\n' +
-  'endforeach()\\n' +
-  'foreach(src IN LISTS DSP_CPP_SOURCES_ABS)\\n' +
-  '  file(RELATIVE_PATH rel_src "\${CMAKE_CURRENT_SOURCE_DIR}" "\${src}")\\n' +
-  '  list(APPEND DSP_CPP_SOURCES "\${rel_src}")\\n' +
+  'file(GLOB_RECURSE ANDROID_CPP_SOURCES_ABS CONFIGURE_DEPENDS "\${ANDROID_CPP_DIR}/audioapi/*.cpp")\n' +
+  'file(GLOB_RECURSE COMMON_CPP_SOURCES_ABS CONFIGURE_DEPENDS "\${COMMON_CPP_DIR}/audioapi/*.cpp" "\${COMMON_CPP_DIR}/audioapi/*.c")\n' +
+  'file(GLOB_RECURSE DSP_CPP_SOURCES_ABS CONFIGURE_DEPENDS "\${COMMON_CPP_DIR}/audioapi/dsp/*.cpp")\n\n' +
+  '# Convert absolute Windows source paths to relative paths so Ninja never\n' +
+  '# creates object directories containing a drive-letter segment such as C_/.\n' +
+  'foreach(src IN LISTS ANDROID_CPP_SOURCES_ABS)\n' +
+  '  file(RELATIVE_PATH rel_src "\${CMAKE_CURRENT_SOURCE_DIR}" "\${src}")\n' +
+  '  list(APPEND ANDROID_CPP_SOURCES "\${rel_src}")\n' +
+  'endforeach()\n' +
+  'foreach(src IN LISTS COMMON_CPP_SOURCES_ABS)\n' +
+  '  file(RELATIVE_PATH rel_src "\${CMAKE_CURRENT_SOURCE_DIR}" "\${src}")\n' +
+  '  list(APPEND COMMON_CPP_SOURCES "\${rel_src}")\n' +
+  'endforeach()\n' +
+  'foreach(src IN LISTS DSP_CPP_SOURCES_ABS)\n' +
+  '  file(RELATIVE_PATH rel_src "\${CMAKE_CURRENT_SOURCE_DIR}" "\${src}")\n' +
+  '  list(APPEND DSP_CPP_SOURCES "\${rel_src}")\n' +
   'endforeach()';
 
 if (!source.includes(oldGlobs)) {

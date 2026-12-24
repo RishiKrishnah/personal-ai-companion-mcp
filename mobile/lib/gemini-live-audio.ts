@@ -158,7 +158,8 @@ export class GeminiLiveConnection {
             // React Native may deliver WebSocket messages as Blob.
             raw = await data.text();
           } else if (data instanceof ArrayBuffer) {
-            raw = new TextDecoder().decode(data);
+            raw = Array.from(new Uint8Array(data), byte => `%${byte.toString(16).padStart(2, '0')}`).join('');
+            raw = decodeURIComponent(raw);
           } else {
             throw new Error(`Unsupported WebSocket message type: ${typeof data}`);
           }

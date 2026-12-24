@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "build:apk": "cd android && gradlew.bat assembleDebug",
     "build:release-apk": "cd android && gradlew.bat assembleRelease",
-    "postinstall": "node ./scripts/patch-audio-api-cmake.js"
+    "postinstall": "node ./scripts/patch-all.js"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",

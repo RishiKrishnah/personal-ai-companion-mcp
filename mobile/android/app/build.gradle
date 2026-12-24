@@ -68,3 +68,12 @@ dependencies {
     }
 }
 apply plugin: "com.google.gms.google-services"
+
+tasks.withType(com.android.build.gradle.tasks.ExternalNativeBuildTask).configureEach {
+    def safeAreaTask = project.rootProject.findProject(":react-native-safe-area-context")?.tasks?.named("generateCodegenArtifactsFromSchema")
+    if (safeAreaTask != null) dependsOn(safeAreaTask)
+    def screensTask = project.rootProject.findProject(":react-native-screens")?.tasks?.named("generateCodegenArtifactsFromSchema")
+    if (screensTask != null) dependsOn(screensTask)
+    def audioTask = project.rootProject.findProject(":react-native-audio-api")?.tasks?.named("generateCodegenArtifactsFromSchema")
+    if (audioTask != null) dependsOn(audioTask)
+}

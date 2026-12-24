@@ -2,7 +2,7 @@ name: React Native CLI checks
 
 on:
   push:
-    branches: [main, migration/react-native-cli]
+    branches: [main, migration/react-native-cli, migration/complete-expo-removal]
     paths:
       - "mobile/**"
       - ".github/workflows/mobile-typecheck.yml"
@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Run TypeScript compiler
         run: npm run typecheck
 
@@ -55,7 +55,7 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
       - name: Install JavaScript dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
       - name: Build debug APK
         run: |
           chmod +x android/gradlew

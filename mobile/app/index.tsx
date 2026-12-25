@@ -64,7 +64,17 @@ export default function HomeScreen() {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && session) void loadReminders();
+      if (state !== 'active' || !session) return;
+      void (async () => {
+        // Users may grant notification permission in Android Settings after
+        // initially denying it. Re-check permission and register the FCM token
+        // whenever the app returns to the foreground.
+        const notificationsAllowed = await initializeReminderNotifications();
+        if (notificationsAllowed) await registerPushDevice();
+        await loadReminders();
+      })().catch((error) => {
+        console.warn('Notification refresh failed after app resume:', error);
+      });
     });
     return () => sub.remove();
   }, [session]);

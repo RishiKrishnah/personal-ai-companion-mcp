@@ -6,18 +6,27 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
+import android.util.Log
 import io.invertase.firebase.messaging.ReactNativeFirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
 class CompanionMessagingService : ReactNativeFirebaseMessagingService() {
+  companion object {
+    private const val TAG = "CompanionFCM"
+  }
+
   override fun onMessageReceived(message: RemoteMessage) {
     super.onMessageReceived(message)
     val data = message.data
-    if (data["type"] != "voice_call") return
-    val sessionId = data["session_id"] ?: return
+    Log.i(TAG, "FCM message received; dataKeys=" + data.keys)
+    if (data["type"] != "voice_call") {
+      Log.w(TAG, "Ignoring unsupported FCM message type=" + data["type"])
+      return
+    }
+    val sessionId = data["session_id"] ?: run {
+      Log.e(TAG, "Incoming-call push is missing session_id")
+      return
+    }
     val title = data["title"]?.takeIf { it.isNotBlank() } ?: "Your companion is calling"
     val mode = data["incoming_mode"] ?: "both"
     showIncomingCall(sessionId, title, mode)
@@ -26,6 +35,9 @@ class CompanionMessagingService : ReactNativeFirebaseMessagingService() {
   private fun showIncomingCall(sessionId: String, title: String, mode: String) {
     val manager = getSystemService(NotificationManager::class.java)
     val channelId = "incoming-calls"
+    if (!manager.areNotificationsEnabled()) {
+      Log.e(TAG, "Notifications are disabled for this app; Android will suppress the call notification")
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val channel = NotificationChannel(
         channelId,
@@ -45,7 +57,16 @@ class CompanionMessagingService : ReactNativeFirebaseMessagingService() {
         vibrationPattern = longArrayOf(0, 700, 400, 700, 400, 1000)
       }
       manager.createNotificationChannel(channel)
+      val currentChannel = manager.getNotificationChannel(channelId)
+      Log.i(TAG, "Call channel importance=" + currentChannel?.importance)
     }
+
+    val fullScreenAllowed = if (Build.VERSION.SDK_INT >= 34) {
+      manager.canUseFullScreenIntent()
+    } else {
+      true
+    }
+    Log.i(TAG, "Full-screen intent access allowed=" + fullScreenAllowed)
 
     val fullScreenIntent = Intent(this, IncomingCallActivity::class.java).apply {
       putExtra(IncomingCallActivity.EXTRA_SESSION_ID, sessionId)
@@ -67,7 +88,7 @@ class CompanionMessagingService : ReactNativeFirebaseMessagingService() {
       Notification.Builder(this)
     }
     val notification = builder
-      .setSmallIcon(R.mipmap.ic_launcher)
+      .setSmallIcon(R.drawable.ic_stat_companion)
       .setContentTitle("Incoming call")
       .setContentText(title)
       .setCategory(Notification.CATEGORY_CALL)
@@ -81,5 +102,6 @@ class CompanionMessagingService : ReactNativeFirebaseMessagingService() {
       .build()
 
     manager.notify(sessionId.hashCode(), notification)
+    Log.i(TAG, "Incoming-call notification posted for session=" + sessionId)
   }
 }

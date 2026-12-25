@@ -1243,7 +1243,7 @@ def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=
                 ):
                     outcomes.append(
                         _send_voice_call_push(
-                            device["expo_push_token"], session_id, reminder["title"], mode
+                            device["expo_push_token"], call_session["id"], reminder["title"], mode
                         )
                     )
             for outcome in outcomes:

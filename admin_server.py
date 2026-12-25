@@ -114,13 +114,33 @@ def _send_fcm_voice_call_push(
                 reason = f"{error_code}: {error_message}"
                 if detail_text:
                     reason += f" ({detail_text})"
+                token_invalid = (
+                    error_code == "UNREGISTERED"
+                    or "NOTREGISTERED" in detail_text.upper()
+                    or "NOT REGISTERED" in error_message.upper()
+                )
+                if token_invalid:
+                    # Retire dead FCM registrations so future sends do not keep
+                    # targeting a token Firebase has permanently invalidated.
+                    try:
+                        db(
+                            "PATCH",
+                            "companion_devices",
+                            params={"fcm_token": f"eq.{token}", "active": "eq.true"},
+                            payload={"active": False},
+                            prefer="return=minimal",
+                        )
+                    except Exception:
+                        pass
             except Exception:
                 reason = f"HTTP {response.status_code}: {response.text}"
+                token_invalid = False
             return {
                 "status": "failed",
                 "provider": "fcm",
                 "http_status": response.status_code,
                 "error": reason[:700],
+                "token_invalid": token_invalid,
             }
         return {
             "status": "sent",

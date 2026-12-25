@@ -200,13 +200,30 @@ class DeviceRegistration(BaseModel):
 def register_device(body: DeviceRegistration, user=Depends(authenticated_user)):
     if not body.expo_push_token and not body.fcm_token:
         raise HTTPException(422, "At least one push token (expo_push_token or fcm_token) is required")
+    # Native Android builds no longer use Expo Notifications. Retire any old
+    # Expo-only Android tokens so they cannot make a failed FCM test look successful.
+    if body.fcm_token and body.platform.lower() == "android":
+        db(
+            "PATCH",
+            "companion_devices",
+            params={
+                "user_id": f"eq.{user['user_id']}",
+                "platform": "eq.android",
+                "active": "eq.true",
+                "expo_push_token": "not.is.null",
+                "fcm_token": "is.null",
+            },
+            payload={"active": False},
+            prefer="return=minimal",
+        )
+
     payload = {
         **body.model_dump(exclude_none=True),
         "user_id": user["user_id"],
         "active": True,
         "last_seen_at": datetime.now(timezone.utc).isoformat(),
     }
-    # The partial unique index supports FCM-only devices; Expo remains backwards-compatible.
+    # FCM-only Android devices and legacy Expo devices use separate unique keys.
     conflict_target = "user_id,expo_push_token" if body.expo_push_token else "user_id,fcm_token"
     rows = db(
         "POST",
@@ -961,20 +978,27 @@ def create_test_voice_call(user=Depends(authenticated_user)):
         "GET",
         "companion_devices",
         params={
-            "select": "id,expo_push_token,fcm_token",
+            "select": "id,expo_push_token,fcm_token,platform",
             "user_id": f"eq.{user_id}",
             "active": "eq.true",
             "notifications_enabled": "eq.true",
         },
     )
+    # Android now uses native FCM only. Ignore stale Expo-only Android records.
     devices = [
         device for device in devices
-        if device.get("fcm_token") or device.get("expo_push_token")
+        if (
+            (str(device.get("platform") or "android").lower() == "android" and device.get("fcm_token"))
+            or (
+                str(device.get("platform") or "").lower() != "android"
+                and (device.get("fcm_token") or device.get("expo_push_token"))
+            )
+        )
     ]
     if not devices:
         raise HTTPException(
             409,
-            "No active device is registered for push notifications. Reopen the app and allow notifications.",
+            "No active native FCM Android device is registered. Open the Android app, sign in, allow notifications, and confirm COMPANION_API_URL is configured.",
         )
 
     mode = preferences[0].get("incoming_mode", "both")
@@ -1011,17 +1035,24 @@ def create_test_voice_call(user=Depends(authenticated_user)):
     results = []
     for device in devices:
         outcome = None
-        if device.get("fcm_token"):
+        is_android = str(device.get("platform") or "android").lower() == "android"
+        if is_android:
+            # Never report success from an obsolete Expo token for a native Android build.
             outcome = _send_fcm_voice_call_push(
                 device["fcm_token"], session_id, "Personal AI Companion test call", mode
             )
-        if (
-            (not outcome or outcome.get("status") != "sent")
-            and device.get("expo_push_token")
-        ):
-            outcome = _send_voice_call_push(
-                device["expo_push_token"], session_id, "Personal AI Companion test call", mode
-            )
+        else:
+            if device.get("fcm_token"):
+                outcome = _send_fcm_voice_call_push(
+                    device["fcm_token"], session_id, "Personal AI Companion test call", mode
+                )
+            if (
+                (not outcome or outcome.get("status") != "sent")
+                and device.get("expo_push_token")
+            ):
+                outcome = _send_voice_call_push(
+                    device["expo_push_token"], session_id, "Personal AI Companion test call", mode
+                )
         if outcome is None:
             continue
         results.append({"device_id": device["id"], **outcome})
@@ -1170,7 +1201,7 @@ def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=
             "GET",
             "companion_devices",
             params={
-                "select": "id,expo_push_token,fcm_token",
+                "select": "id,expo_push_token,fcm_token,platform",
                 "user_id": f"eq.{user_id}",
                 "active": "eq.true",
                 "notifications_enabled": "eq.true",
@@ -1179,22 +1210,37 @@ def scheduled_voice_dispatch_due(x_dispatch_secret: str | None = Header(default=
         sent = 0
         for device in devices:
             outcomes = []
-            if device.get("fcm_token"):
-                outcomes.append(
-                    _send_fcm_voice_call_push(
-                        device["fcm_token"], call_session["id"], reminder["title"], mode
+            is_android = str(device.get("platform") or "android").lower() == "android"
+            if is_android:
+                if device.get("fcm_token"):
+                    outcomes.append(
+                        _send_fcm_voice_call_push(
+                            device["fcm_token"], call_session["id"], reminder["title"], mode
+                        )
                     )
-                )
-            # Expo is a fallback, preventing duplicate alerts when FCM succeeds.
-            if (
-                device.get("expo_push_token")
-                and not any(item.get("status") == "sent" for item in outcomes)
-            ):
-                outcomes.append(
-                    _send_voice_call_push(
-                        device["expo_push_token"], call_session["id"], reminder["title"], mode
+                else:
+                    outcomes.append({
+                        "status": "failed",
+                        "provider": "fcm",
+                        "error": "Native Android device has no FCM token; legacy Expo fallback is disabled.",
+                    })
+            else:
+                if device.get("fcm_token"):
+                    outcomes.append(
+                        _send_fcm_voice_call_push(
+                            device["fcm_token"], call_session["id"], reminder["title"], mode
+                        )
                     )
-                )
+                # Keep the legacy Expo fallback only for non-Android devices.
+                if (
+                    device.get("expo_push_token")
+                    and not any(item.get("status") == "sent" for item in outcomes)
+                ):
+                    outcomes.append(
+                        _send_voice_call_push(
+                            device["expo_push_token"], call_session["id"], reminder["title"], mode
+                        )
+                    )
             for outcome in outcomes:
                 provider = outcome.get("provider", "expo")
                 db(

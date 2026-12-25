@@ -93,14 +93,37 @@ def _send_fcm_voice_call_push(
             json=message,
             timeout=20,
         )
-        response.raise_for_status()
+        if response.is_error:
+            # Preserve Google's structured FCM error (e.g. SENDER_ID_MISMATCH,
+            # UNREGISTERED, PERMISSION_DENIED) for the admin test diagnostics.
+            try:
+                error_body = response.json()
+                google_error = error_body.get("error", {})
+                error_code = google_error.get("status") or str(response.status_code)
+                error_message = google_error.get("message") or response.text
+                error_details = google_error.get("details") or []
+                detail_text = "; ".join(
+                    str(item.get("errorCode") or item.get("@type") or "")
+                    for item in error_details if isinstance(item, dict)
+                )
+                reason = f"{error_code}: {error_message}"
+                if detail_text:
+                    reason += f" ({detail_text})"
+            except Exception:
+                reason = f"HTTP {response.status_code}: {response.text}"
+            return {
+                "status": "failed",
+                "provider": "fcm",
+                "http_status": response.status_code,
+                "error": reason[:700],
+            }
         return {
             "status": "sent",
             "provider": "fcm",
             "message": response.json().get("name"),
         }
     except Exception as exc:
-        return {"status": "failed", "provider": "fcm", "error": str(exc)[:400]}
+        return {"status": "failed", "provider": "fcm", "error": str(exc)[:700]}
 
 
 _jwks = (
@@ -1084,9 +1107,14 @@ def create_test_voice_call(user=Depends(authenticated_user)):
             "voice_call_events",
             payload={"session_id": session_id, "user_id": user_id, "event": "test_call_failed"},
         )
+        provider_errors = [
+            f"{item.get('provider', 'push')}: {item.get('error', 'unknown provider error')}"
+            for item in results
+        ]
+        error_summary = "; ".join(provider_errors) or "No usable native FCM device token was found."
         raise HTTPException(
             502,
-            "Neither FCM nor Expo accepted the test-call notification. Check device registration and push credentials.",
+            f"Native Android push failed. {error_summary}",
         )
 
     return {

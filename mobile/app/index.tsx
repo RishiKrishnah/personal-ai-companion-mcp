@@ -47,6 +47,12 @@ export default function HomeScreen() {
   }
 
   useEffect(() => {
+    if (!session) return;
+    const unsubscribe = subscribeToFcmTokenRefresh();
+    return unsubscribe;
+  }, [session]);
+
+  useEffect(() => {
     if (!session) { setReminders([]); return; }
     void (async () => {
       await initializeReminderNotifications();

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Appearance, AppState, Pressable, SafeAreaView, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
+import { Alert, ActivityIndicator, Appearance, AppState, Pressable, SafeAreaView, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { initializeReminderNotifications, syncReminderAlerts } from '../lib/reminder-notifications';
@@ -10,6 +10,7 @@ import { getVoicePreferences, saveVoicePreferences, type VoicePreferences } from
 type Reminder = { id: string; title: string; notes: string; due_at: string; status: string };
 
 export default function HomeScreen() {
+  const navigation = useNavigation<any>();
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
   const [reminders, setReminders] = useState<Reminder[]>([]);
@@ -28,7 +29,7 @@ export default function HomeScreen() {
     let mounted = true;
     supabase.auth.getSession().then(({ data, error }) => {
       if (!mounted) return;
-      if (error) alert(error.message);
+      if (error) Alert.alert(error.message);
       setSession(data.session);
       setLoading(false);
     });
@@ -39,7 +40,7 @@ export default function HomeScreen() {
   async function loadReminders() {
     const { data, error } = await supabase.from('reminders')
       .select('id,title,notes,due_at,status').order('due_at', { ascending: true });
-    if (error) { alert(error.message); return; }
+    if (error) { Alert.alert(error.message); return; }
     const next = (data || []) as Reminder[];
     setReminders(next);
     await syncReminderAlerts(next);
@@ -63,7 +64,17 @@ export default function HomeScreen() {
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && session) void loadReminders();
+      if (state !== 'active' || !session) return;
+      void (async () => {
+        // Users may grant notification permission in Android Settings after
+        // initially denying it. Re-check permission and register the FCM token
+        // whenever the app returns to the foreground.
+        const notificationsAllowed = await initializeReminderNotifications();
+        if (notificationsAllowed) await registerPushDevice();
+        await loadReminders();
+      })().catch((error) => {
+        console.warn('Notification refresh failed after app resume:', error);
+      });
     });
     return () => sub.remove();
   }, [session]);
@@ -76,30 +87,30 @@ export default function HomeScreen() {
       const result = await saveVoicePreferences(next);
       setVoicePreferences(result.item);
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Unable to update voice-call preferences.');
+      Alert.alert(error instanceof Error ? error.message : 'Unable to update voice-call preferences.');
     } finally {
       setVoiceBusy(false);
     }
   }
 
   async function authenticate() {
-    if (!email.trim() || !password) { alert('Enter your email and password.'); return; }
+    if (!email.trim() || !password) { Alert.alert('Enter your email and password.'); return; }
     setBusy(true);
     try {
       const result = authMode === 'signin'
         ? await supabase.auth.signInWithPassword({ email: email.trim(), password })
         : await supabase.auth.signUp({ email: email.trim(), password });
-      if (result.error) alert(result.error.message);
-      else if (authMode === 'signup' && !result.data.session) alert('Check your email to confirm your account, then sign in.');
+      if (result.error) Alert.alert(result.error.message);
+      else if (authMode === 'signup' && !result.data.session) Alert.alert('Check your email to confirm your account, then sign in.');
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Authentication failed.');
+      Alert.alert(error instanceof Error ? error.message : 'Authentication failed.');
     } finally { setBusy(false); }
   }
 
   async function completeReminder(id: string) {
     const { error } = await supabase.from('reminders')
       .update({ status: 'completed', completed_at: new Date().toISOString() }).eq('id', id);
-    if (error) alert(error.message);
+    if (error) Alert.alert(error.message);
     else await loadReminders();
   }
 
@@ -124,7 +135,7 @@ export default function HomeScreen() {
         <View style={[s.card, { backgroundColor: c.card }]}>
           <Text style={[s.muted, { color: c.muted }]}>SIGNED IN AS</Text><Text style={[s.cardTitle, { color: c.text }]}>{session.user.email}</Text>
           <View style={s.actions}>
-            <Pressable onPress={() => router.push('/new-reminder')} style={[s.primary, { backgroundColor: c.accent, flex: 1 }]}><Text style={s.primaryText}>+ New reminder</Text></Pressable>
+            <Pressable onPress={() => navigation.navigate('NewReminder')} style={[s.primary, { backgroundColor: c.accent, flex: 1 }]}><Text style={s.primaryText}>+ New reminder</Text></Pressable>
             <Pressable onPress={loadReminders} style={[s.secondary, { borderColor: c.border }]}><Text style={{ color: c.text }}>Refresh</Text></Pressable>
           </View>
         </View>

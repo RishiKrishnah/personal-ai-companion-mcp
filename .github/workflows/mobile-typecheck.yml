@@ -5,11 +5,13 @@ on:
     branches: [main]
     paths:
       - "mobile/**"
+      - "admin_server.py"
       - ".github/workflows/mobile-typecheck.yml"
   pull_request:
     branches: [main]
     paths:
       - "mobile/**"
+      - "admin_server.py"
       - ".github/workflows/mobile-typecheck.yml"
   workflow_dispatch:
 
@@ -33,3 +35,15 @@ jobs:
         run: npm ci
       - name: Run TypeScript compiler
         run: npm run typecheck
+  backend-syntax:
+    name: Admin API Python syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile admin API
+        run: python -m py_compile admin_server.py

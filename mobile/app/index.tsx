@@ -4,7 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { initializeReminderNotifications, syncReminderAlerts } from '../lib/reminder-notifications';
-import { registerPushDevice } from '../lib/push-registration';
+import { registerPushDevice, subscribeToFcmTokenRefresh } from '../lib/push-registration';
 import { getVoicePreferences, saveVoicePreferences, type VoicePreferences } from '../lib/voice-calls';
 
 type Reminder = { id: string; title: string; notes: string; due_at: string; status: string };
@@ -49,8 +49,9 @@ export default function HomeScreen() {
   useEffect(() => {
     if (!session) { setReminders([]); return; }
     void (async () => {
-      const notificationsAllowed = await initializeReminderNotifications();
-      if (notificationsAllowed) await registerPushDevice();
+      await initializeReminderNotifications();
+      // Register the FCM token regardless of notification display permission.
+      await registerPushDevice();
       
       await loadReminders();
       try {
@@ -69,8 +70,9 @@ export default function HomeScreen() {
         // Users may grant notification permission in Android Settings after
         // initially denying it. Re-check permission and register the FCM token
         // whenever the app returns to the foreground.
-        const notificationsAllowed = await initializeReminderNotifications();
-        if (notificationsAllowed) await registerPushDevice();
+        await initializeReminderNotifications();
+        // Token registration is independent of notification display permission.
+        await registerPushDevice();
         await loadReminders();
       })().catch((error) => {
         console.warn('Notification refresh failed after app resume:', error);
